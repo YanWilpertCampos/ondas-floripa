@@ -40,6 +40,14 @@ export function nomeTamanho(m) {
   return 'acima da cabeça';
 }
 
+// o tamanho em frase, comparado ao corpo
+export function nomeAltura(m) {
+  const nome = nomeTamanho(m);
+  if (nome === 'flat') return 'Mar flat';
+  if (nome.startsWith('acima')) return 'Acima da cabeça';
+  return `Na altura ${nome === 'cintura' || nome === 'cabeça' ? 'da' : 'do'} ${nome}`;
+}
+
 export const FAIXAS = { iniciante: [0.4, 1.0], intermediario: [0.7, 1.8], avancado: [1.1, 3.0] };
 
 export function swellEncaixa(swellDe, praia) {

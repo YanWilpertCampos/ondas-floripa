@@ -1,6 +1,6 @@
 // Guarda as telas para o app abrir sem internet. Busca primeiro na rede.
-const CACHE = 'ondas-v3';
-const ARQUIVOS = ['./', 'index.html', 'style.css', 'manifest.webmanifest', 'icone.png', 'js/app.js', 'js/dados.js', 'js/calculos.js', 'js/praias.js', 'js/relatos.js', 'js/fotos.js', 'js/rosto.js', 'dados/mare-2027.js'];
+const CACHE = 'ondas-v5';
+const ARQUIVOS = ['./', 'index.html', 'style.css', 'manifest.webmanifest', 'icone.png', 'js/app.js', 'js/graficos.js', 'js/dados.js', 'js/calculos.js', 'js/praias.js', 'js/relatos.js', 'js/fotos.js', 'js/rosto.js', 'dados/mare-2027.js'];
 
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ARQUIVOS))));
 
