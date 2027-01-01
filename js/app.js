@@ -132,6 +132,8 @@ function telaPraia(id) {
       <a class="botao" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}">Ir de Maps</a>
     </div>
     ${p.acesso ? `<p class="acesso">${p.acesso}</p>` : ''}
+    ${p.onde ? `<section><h2>Onde costuma quebrar</h2><ul class="onde">${p.onde.map((o) => `<li>${o}</li>`).join('')}</ul>
+      <small>Os bancos de areia mudam: confira o mar antes de entrar.</small></section>` : ''}
     ${blocoFotos(p)}
     <section><h2>Ondas e vento</h2>
       <div class="rolagem"><table><thead><tr><th></th><th>Nota</th><th>Na praia</th><th>Mar aberto</th><th>Vento</th><th>Energia</th></tr></thead>
