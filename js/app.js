@@ -2,9 +2,7 @@ import { PRAIAS } from './praias.js';
 import { carregarPrevisao } from './dados.js';
 import { MARE } from '../dados/mare-2027.js';
 import * as C from './calculos.js';
-
-// Endereco do formulario de relatos. Vazio ate o formulario ser criado.
-const FORMULARIO = '';
+import * as R from './relatos.js';
 
 const tela = document.querySelector('#tela');
 const NIVEIS = { iniciante: 'Iniciante', intermediario: 'Intermediário', avancado: 'Avançado' };
@@ -18,6 +16,9 @@ const PERGUNTAS = [
 
 let previsao = null;
 let dia = 0;
+
+// praia com o ajuste atual aplicado
+const comAjuste = (p) => ({ ...p, fator: C.fatorFinal(p, R.ajustesSalvos()) });
 
 const ler = () => localStorage.getItem('nivel');
 const br = (n, casas = 1) => n.toFixed(casas).replace('.', ',');
@@ -39,7 +40,7 @@ function melhorHora(praia, data) {
   for (const h of horas) {
     const hora = h.t.slice(11);
     if (!h.t.startsWith(data) || hora < nascer || hora > por || h.t.slice(0, 13) < agora) continue;
-    const a = C.avaliar(h, praia, ler());
+    const a = C.avaliar(h, comAjuste(praia), ler());
     if (!melhor || a.nota > melhor.a.nota) melhor = { h, a };
   }
   return melhor;
@@ -110,7 +111,7 @@ function telaPraia(id) {
   const linhas = horas
     .filter((h) => h.t.startsWith(data) && Number(h.t.slice(11, 13)) % 3 === 0)
     .map((h) => {
-      const a = C.avaliar(h, p, ler());
+      const a = C.avaliar(h, comAjuste(p), ler());
       return `<tr><th>${h.t.slice(11, 13)}h</th><td><span class="nota mini ${classeNota(a.nota)}">${br(a.nota)}</span></td>
         <td>${br(a.tamanho)} m</td>
         <td>${br(h.altura)} m<small>${Math.round(h.periodo)} s ${C.cardeal(h.swellDe)}</small></td>
@@ -129,19 +130,63 @@ function telaPraia(id) {
       <a class="botao" target="_blank" rel="noopener" href="https://waze.com/ul?ll=${lat},${lon}&navigate=yes">Ir de Waze</a>
       <a class="botao" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}">Ir de Maps</a>
     </div>
-    <p class="acesso">${p.acesso ?? 'Ponto de chegada ainda a conferir.'}</p>
+    ${p.acesso ? `<p class="acesso">${p.acesso}</p>` : ''}
     <section><h2>Ondas e vento</h2>
       <div class="rolagem"><table><thead><tr><th></th><th>Nota</th><th>Na praia</th><th>Mar aberto</th><th>Vento</th><th>Energia<small>kW/m</small></th></tr></thead>
       <tbody>${linhas}</tbody></table></div>
       <small>Sol: ${sol[data]?.[0]} às ${sol[data]?.[1]}. Período ${horas.some((h) => h.pico) ? 'de pico (ECMWF)' : 'médio'}.</small>
     </section>
     ${blocoMare(data)}
-    <button class="botao secundario" id="relato">A previsão acertou?</button>
-    <p id="retorno" class="acesso"></p>`;
-  document.querySelector('#relato').onclick = () => {
-    if (FORMULARIO) window.open(FORMULARIO, '_blank', 'noopener');
-    else document.querySelector('#retorno').textContent = 'O formulário de relatos ainda não foi criado.';
-  };
+    ${blocoRelato(p)}`;
+  ligarRelato(p);
+}
+
+const agoraSP = (atraso = 0) => new Date(Date.now() - atraso).toLocaleString('sv-SE', { timeZone: 'America/Sao_Paulo' });
+
+// Quem responde acabou de sair da agua: vale a previsao de 1 hora antes.
+function previsaoSurfada(p) {
+  const antes = agoraSP(36e5).replace(' ', 'T').slice(0, 13);
+  return previsao.praias[p.id].horas.findLast((h) => h.t.slice(0, 13) <= antes);
+}
+
+function blocoRelato(p) {
+  if (!R.RELATOS_URL || !previsaoSurfada(p)) return '';
+  if (localStorage.getItem(`votou-${p.id}`) === agoraSP().slice(0, 10)) {
+    return '<section class="relato"><p>Resposta registrada. Valeu!</p></section>';
+  }
+  const h = previsaoSurfada(p);
+  const a = C.avaliar(h, comAjuste(p), ler());
+  return `<section class="relato">
+    <h2>Surfou aqui? A previsão acertou o tamanho?</h2>
+    <p class="acesso">Às ${h.t.slice(11, 13)}h o app estimava ${C.nomeTamanho(a.tamanho)} (${br(a.tamanho)} m).</p>
+    <div class="botoes" id="passo1"><button class="botao" data-voto="sim">Sim</button><button class="botao" data-voto="nao">Não</button></div>
+    <div class="botoes" id="passo2" hidden><button class="botao" data-voto="menor">Estava menor</button><button class="botao" data-voto="maior">Estava maior</button></div>
+    <small>Enviamos praia, dia, hora, sua resposta e um código aleatório do celular. Sem nome.</small></section>`;
+}
+
+function ligarRelato(p) {
+  const secao = document.querySelector('.relato');
+  secao?.querySelectorAll('[data-voto]').forEach((botao) => {
+    botao.onclick = () => {
+      const voto = botao.dataset.voto;
+      if (voto === 'nao') {
+        secao.querySelector('#passo1').hidden = true;
+        secao.querySelector('#passo2').hidden = false;
+        return;
+      }
+      const h = previsaoSurfada(p);
+      R.guardarRelato({
+        praia: p.id,
+        dia: h.t.slice(0, 10),
+        hora: h.t.slice(11, 16),
+        estimativa: C.avaliar(h, comAjuste(p), ler()).tamanho.toFixed(2),
+        resposta: voto,
+        base: String(p.fator),
+      });
+      localStorage.setItem(`votou-${p.id}`, agoraSP().slice(0, 10));
+      secao.innerHTML = '<p>Resposta registrada. Valeu!</p>';
+    };
+  });
 }
 
 function telaNivel() {
@@ -163,7 +208,7 @@ function telaSobre() {
   tela.innerHTML = `<header><a href="#/" class="voltar">‹ Praias</a><h1>Sobre</h1></header>
     <section><p>Versão de teste, sem fins comerciais. A previsão não substitui olhar o mar: avalie correnteza, costões e o seu limite antes de entrar.</p>
     <p>Fontes: <a href="https://open-meteo.com/">Open-Meteo</a> (modelos Météo-France e ECMWF), licença CC BY 4.0; Marinha do Brasil (CHM) para as marés; © colaboradores do OpenStreetMap para os pontos no mapa.</p>
-    <p>O tamanho na praia, o vento de cada praia e os pontos de chegada ainda estão sendo validados.</p></section>`;
+    <p>O tamanho na praia e o vento de cada praia ainda estão sendo validados.</p></section>`;
 }
 
 function desenhar() {
@@ -182,7 +227,8 @@ addEventListener('hashchange', () => { desenhar(); scrollTo(0, 0); });
 
 async function atualizar() {
   try {
-    previsao = await carregarPrevisao();
+    R.enviarFila();
+    [previsao] = await Promise.all([carregarPrevisao(), R.buscarAjustes()]);
     dia = Math.min(dia, dias().length - 1);
     // nao redesenha o questionario, para nao apagar as respostas
     if (ler() && location.hash !== '#/nivel') desenhar();
@@ -194,6 +240,7 @@ async function atualizar() {
 
 desenhar();
 atualizar();
+addEventListener('online', R.enviarFila);
 // atualiza se a previsao tiver mais de 1 hora: ao voltar para o app e com ele aberto na tela
 function atualizarSeVelha() {
   if (!document.hidden && previsao && Date.now() - Date.parse(previsao.atualizado) > 36e5) atualizar();

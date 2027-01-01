@@ -47,6 +47,36 @@ igual('1/1 primeira mare', MARE['2027-01-01'][0].join(' '), '02:12 0.62');
 igual('31/12 ultima mare', MARE['2027-12-31'].at(-1).join(' '), '22:31 0.03');
 igual('14 praias', PRAIAS.length, 14);
 
+const alvo = { id: 'campeche', fator: 1 };
+igual('sem votos', C.fatorFinal(alvo), 1);
+igual('voto limitado', C.fatorFinal(alvo, { ajustes: { 'campeche|1': 2 } }), 1.5);
+igual('calibrada: votos pesam menos', C.fatorFinal({ ...alvo, calibrado: true }, { ajustes: { 'campeche|1': 1.4 } }), 1.15);
+igual('voto de base antiga e ignorado', C.fatorFinal({ ...alvo, fator: 1.2 }, { ajustes: { 'campeche|1': 1.4 } }), 1.2);
+igual('trava manual', C.fatorFinal(alvo, { ajustes: { 'campeche|1': 1.4 }, travas: { campeche: 1 } }), 1);
+
+// programa da planilha, rodado com uma planilha de mentira
+const codigo = await (await fetch('planilha.gs', { cache: 'no-store' })).text();
+const abas = {};
+const novaAba = () => {
+  const linhas = [];
+  return { linhas, appendRow: (l) => linhas.push(l.map(String)), getRange: () => ({ setNumberFormat() {} }), getDataRange: () => ({ getDisplayValues: () => linhas }) };
+};
+const Planilha = { getActiveSpreadsheet: () => ({ getSheetByName: (n) => abas[n], insertSheet: (n) => (abas[n] = novaAba()) }) };
+const Conteudo = { MimeType: {}, createTextOutput: (t) => ({ setMimeType: () => JSON.parse(t) }) };
+const Trava = { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) };
+const gs = new Function('SpreadsheetApp', 'ContentService', 'LockService', `${codigo}; return { doGet, doPost };`)(Planilha, Conteudo, Trava);
+const votar = (aparelho, resposta, extra = {}) => gs.doPost({ parameter: { praia: 'campeche', dia: '2027-01-02', hora: '08:00', estimativa: '1.20', resposta, base: '1', aparelho, ...extra } });
+
+igual('aceita voto valido', votar('aparelho01', 'maior').ok, true);
+votar('aparelho02', 'maior');
+igual('2 votos ainda nao ajustam', gs.doGet().ajustes['campeche|1'], undefined);
+votar('aparelho02', 'maior');
+igual('mesmo celular conta uma vez', gs.doGet().ajustes['campeche|1'], undefined);
+votar('aparelho03', 'sim');
+igual('3 celulares: dois maior e um sim', gs.doGet().ajustes['campeche|1'], 1.103);
+igual('recusa praia inventada', votar('aparelho04', 'sim', { praia: 'xyz' }).ok, false);
+igual('recusa formula', votar('aparelho04', 'sim', { dia: '=1+1' }).ok, false);
+
 document.querySelector('#saida').textContent = falhas.length ? `FALHOU ${falhas.length}/${total}\n${falhas.join('\n')}` : `OK ${total}/${total}`;
 </script>
 </body>

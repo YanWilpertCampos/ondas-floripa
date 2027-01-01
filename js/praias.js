@@ -1,7 +1,8 @@
 // Cadastro das praias. TUDO AQUI E PROVISORIO ate a validacao local.
 // face:   direcao (graus) para onde a praia olha, calculada pela linha de costa do OpenStreetMap.
 // swell:  direcoes de ondulacao citadas pelos guias (vazio = sem dado).
-// fator:  ajuste do tamanho na praia (1 = sem ajuste). E o que calibramos com os relatos.
+// fator:  ajuste do tamanho na praia (1 = sem ajuste), definido pelos relatos mais confiaveis.
+//         Ao definir um fator assim, acrescente calibrado: true (votos pesam menos).
 // mar:    ponto usado na previsao. destino: para onde o Waze/Maps leva.
 export const PRAIAS = [
   { id: 'joaquina', nome: 'Joaquina', regiao: 'Leste', face: 128, swell: ['L', 'SE', 'S'], fator: 1, mar: [-27.6343, -48.4544], destino: [-27.6343, -48.4544] },

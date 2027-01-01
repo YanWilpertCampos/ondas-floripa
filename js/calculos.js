@@ -74,6 +74,14 @@ export function avaliar({ altura, swellDe, periodo, vento, ventoDe }, praia, niv
   return { nota: Math.round(nota * 10) / 10, tamanho, tipo, motivo: motivos.join(', ') };
 }
 
+// Seus relatos definem praia.fator (e marcam praia.calibrado). Os votos do botao
+// corrigem em torno dele: no maximo 15% se a praia ja foi calibrada, senao -40% a +50%.
+export function fatorFinal(praia, { ajustes = {}, travas = {} } = {}) {
+  const voto = travas[praia.id] ?? ajustes[`${praia.id}|${praia.fator}`] ?? 1;
+  const [min, max] = praia.calibrado ? [0.85, 1.15] : [0.6, 1.5];
+  return praia.fator * Math.min(max, Math.max(min, voto));
+}
+
 export function nivelPorRespostas(pontos) {
   // cinco respostas de 0 a 2
   const total = pontos.reduce((a, b) => a + b, 0);

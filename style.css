@@ -32,4 +32,6 @@ polyline { fill: none; stroke: var(--destaque); stroke-width: 2.5; }
 .mare { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: .9rem; }
 legend { float: left; width: 100%; font-weight: 700; margin-bottom: 6px; padding: 0; }
 label { display: block; clear: both; padding: 8px 0; }
+[hidden] { display: none !important; }
+.relato h2 { margin-bottom: 4px; }
 input { accent-color: var(--destaque); }
