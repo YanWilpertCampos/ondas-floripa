@@ -40,8 +40,9 @@ function boneco(metros) {
     <path d="M6 76q24 7 48 0q-24-5-48 0z" fill="#d95d39"/></svg>`;
 }
 
-// praia com o ajuste atual aplicado
-const comAjuste = (p) => ({ ...p, fator: C.fatorFinal(p, R.ajustesSalvos()) });
+// praia com o ajuste aplicado; so muda quando a tela e redesenhada, para os numeros dela baterem entre si
+let ajustes = R.ajustesSalvos();
+const comAjuste = (p) => ({ ...p, fator: C.fatorFinal(p, ajustes) });
 
 const ler = () => localStorage.getItem('nivel');
 const br = (n, casas = 1) => n.toFixed(casas).replace('.', ',');
@@ -322,6 +323,7 @@ function mostrarBarra() {
 }
 
 function desenhar() {
+  ajustes = R.ajustesSalvos();
   mostrarBarra();
   if (Conta.ATIVA && location.hash === '#/privacidade') return D.telaPrivacidade();
   if (!ler() || location.hash === '#/nivel') return telaNivel();
@@ -341,11 +343,16 @@ addEventListener('hashchange', () => { document.querySelector('#popup')?.close()
 async function atualizar() {
   try {
     R.enviarFila();
-    [previsao] = await Promise.all([carregarPrevisao(), R.buscarAjustes()]);
+    const buscaAjustes = R.buscarAjustes(); // a planilha e lenta: a previsao nao espera por ela
+    previsao = await carregarPrevisao();
     dia = Math.min(dia, dias().length - 1);
     // nao redesenha o questionario, para nao apagar as respostas
     if (!naoRedesenhar()) desenhar();
     else D.atualizarPrevisao();
+    await buscaAjustes;
+    // so a lista se atualiza sozinha; a praia aberta pega o ajuste na proxima vez
+    const naLista = !naoRedesenhar() && !/^#\/(praia|sobre)/.test(location.hash);
+    if (naLista && JSON.stringify(ajustes) !== JSON.stringify(R.ajustesSalvos())) desenhar();
   } catch (erro) {
     console.error(erro);
     if (!naoRedesenhar()) tela.innerHTML = '<p class="aviso">Não consegui buscar a previsão. Verifique a internet e abra de novo.</p>';
