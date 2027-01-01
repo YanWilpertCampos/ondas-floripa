@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head><meta charset="utf-8"><title>Testes</title></head>
+<body>
+<pre id="saida">rodando…</pre>
+<script type="module">
+import * as C from './js/calculos.js';
+import { PRAIAS } from './js/praias.js';
+import { MARE } from './dados/mare-2027.js';
+
+const falhas = [];
+let total = 0;
+const igual = (nome, obtido, esperado) => {
+  total++;
+  if (obtido !== esperado) falhas.push(`${nome}: esperado ${esperado}, veio ${obtido}`);
+};
+const praia = { face: 90, swell: ['L'], fator: 1 };
+
+igual('cardeal 0', C.cardeal(0), 'N');
+igual('cardeal 359', C.cardeal(359), 'N');
+igual('cardeal 90', C.cardeal(90), 'L');
+igual('diferenca na virada', C.diferenca(350, 10), 20);
+igual('terral: vento de O em praia virada a L', C.tipoVento(270, 90), 'terral');
+igual('maral: vento de L', C.tipoVento(90, 90), 'maral');
+igual('cruzado: vento de S', C.tipoVento(180, 90), 'cruzado');
+igual('energia 1 m 10 s', Math.round(C.energia(1, 10) * 10), 49);
+const cm = (altura, de, t) => Math.round(C.tamanhoNaPraia(altura, de, t, praia) * 100);
+igual('arrebentacao 1 m 10 s', cm(1, 90, 10), 155);
+igual('periodo longo quebra maior', cm(1, 90, 12) > cm(1, 90, 6), true);
+igual('mar zerado', cm(0, 90, 10), 0);
+igual('swell por tras quebra menor', cm(1, 270, 10) < cm(1, 90, 10) / 2, true);
+igual('tamanho cintura', C.nomeTamanho(0.8), 'cintura');
+const bom = C.avaliar({ altura: 0.8, swellDe: 90, periodo: 12, vento: 10, ventoDe: 270 }, praia, 'intermediario');
+// altura menor: com a formula, 0,8 m e 12 s ja quebra perto de 1,4 m
+igual('dia perfeito', bom.nota, 10);
+const grande = C.avaliar({ altura: 2.5, swellDe: 90, periodo: 12, vento: 10, ventoDe: 270 }, praia, 'iniciante');
+igual('mar grande para iniciante', grande.nota <= 2, true);
+const flat = C.avaliar({ altura: 0.05, swellDe: 90, periodo: 12, vento: 0, ventoDe: 270 }, praia, 'avancado');
+igual('flat', flat.nota <= 1, true);
+igual('nivel iniciante', C.nivelPorRespostas([0, 0, 0, 0, 0]), 'iniciante');
+igual('nao passa a arrebentacao', C.nivelPorRespostas([2, 0, 2, 2, 2]), 'iniciante');
+igual('nivel avancado', C.nivelPorRespostas([2, 2, 2, 2, 2]), 'avancado');
+igual('mare no registro', C.mareEm([['00:00', 0], ['06:00', 1]], '06:00'), 1);
+igual('mare no meio', Math.round(C.mareEm([['00:00', 0], ['06:00', 1]], '03:00') * 100), 50);
+igual('dias de mare', Object.keys(MARE).length, 365);
+igual('1/1 primeira mare', MARE['2027-01-01'][0].join(' '), '02:12 0.62');
+igual('31/12 ultima mare', MARE['2027-12-31'].at(-1).join(' '), '22:31 0.03');
+igual('14 praias', PRAIAS.length, 14);
+
+document.querySelector('#saida').textContent = falhas.length ? `FALHOU ${falhas.length}/${total}\n${falhas.join('\n')}` : `OK ${total}/${total}`;
+</script>
+</body>
+</html>

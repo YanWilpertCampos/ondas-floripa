@@ -1,0 +1,10 @@
+{
+  "name": "Ondas Floripa",
+  "short_name": "Ondas",
+  "lang": "pt-BR",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#06283d",
+  "theme_color": "#06283d",
+  "icons": [{ "src": "icone.png", "sizes": "512x512", "type": "image/png" }]
+}
