@@ -103,6 +103,23 @@ igual('antigas vao para a lixeira', Object.values(arquivos).filter((a) => a.lixo
 const { pedacos } = await import('./js/rosto.js');
 igual('examina a foto inteira e em pedacos', pedacos(100, 100).length, 1 + 9 + 25 + 81);
 
+const Q = await import('./js/quedas.js');
+igual('duracao 90', Q.duracao(90), '1h30');
+igual('duracao 65', Q.duracao(65), '1h05');
+igual('duracao 120', Q.duracao(120), '2h');
+igual('duracao 45', Q.duracao(45), '45min');
+igual('janeiro de 2027 comeca na sexta', Q.calendario('2027-01').indexOf(1), 5);
+igual('fevereiro tem 28 dias', Q.calendario('2027-02').at(-1), 28);
+igual('meses viram o ano', Q.ultimosMeses('2027-01-15').join(), '2026-11,2026-12,2027-01');
+igual('dezembro', Q.ultimosMeses('2027-12-31').at(-1), '2027-12');
+igual('horario de Floripa', Q.localDe(Q.instante('2027-01-02', '22:30').toISOString()), '2027-01-02 22:30');
+const surfs = [{ praia: 'mole', inicio: '2027-02-01T01:00:00Z', minutos: 90, ondas: 5 }, { praia: 'mole', inicio: '2027-01-10T10:00:00Z', minutos: 60, ondas: null }, { praia: 'barra', inicio: '2026-12-31T12:00:00Z', minutos: 30, ondas: 2 }];
+igual('noite de 31/1 conta em janeiro', Q.doPeriodo(surfs, 'mes', '2027-01-31').length, 2);
+igual('ano', Q.doPeriodo(surfs, 'ano', '2027-01-31').length, 2);
+igual('tudo', Q.doPeriodo(surfs, 'tudo', '2027-01-31').length, 3);
+igual('resumo', JSON.stringify(Q.resumo(surfs)), '{"quedas":3,"minutos":180,"ondas":7,"picos":[["mole",2],["barra",1]]}');
+igual('texto da pessoa nao vira codigo', Q.seguro('<img src=x onerror="1">').includes('<'), false);
+
 document.querySelector('#saida').textContent = falhas.length ? `FALHOU ${falhas.length}/${total}\n${falhas.join('\n')}` : `OK ${total}/${total}`;
 </script>
 </body>

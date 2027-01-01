@@ -5,6 +5,8 @@ import * as C from './calculos.js';
 import * as R from './relatos.js';
 import { blocoFotos, mostrarFotos } from './fotos.js';
 import * as G from './graficos.js';
+import * as Conta from './conta.js';
+import * as D from './diario.js';
 
 const tela = document.querySelector('#tela');
 const NIVEIS = { iniciante: 'Iniciante', intermediario: 'Intermediário', avancado: 'Avançado' };
@@ -125,6 +127,7 @@ function blocoMare(data) {
 function telaPraia(id) {
   const p = PRAIAS.find((x) => x.id === id);
   if (!p) return telaRanking();
+  D.lembrarPraia(id);
   const data = dias()[dia];
   const m = melhorHora(p, data);
   const { horas, sol } = previsao.praias[p.id];
@@ -293,14 +296,37 @@ function telaNivel() {
 
 function telaSobre() {
   tela.innerHTML = `${topo('<header><a href="#/" class="voltar">‹ Praias</a><h1>Sobre</h1></header>')}
-    <section><p>Versão de teste, sem fins comerciais. A previsão não substitui olhar o mar: avalie correnteza, costões e o seu limite antes de entrar.</p>
+    <section><h2>Nosso Pico</h2><p>Versão de teste, sem fins comerciais. A previsão não substitui olhar o mar: avalie correnteza, costões e o seu limite antes de entrar.</p>
     <p>Fontes: <a href="https://open-meteo.com/">Open-Meteo</a> (modelos Météo-France e ECMWF), licença CC BY 4.0; Marinha do Brasil (CHM) para as marés; © colaboradores do OpenStreetMap para os pontos no mapa.</p>
     <p>O tamanho na praia e o vento de cada praia ainda estão sendo validados.</p></section>`;
 }
 
+D.iniciar({ tela, topo, horas: (id, data) => (previsao ? horasDoDia(PRAIAS.find((p) => p.id === id), data) : null) });
+
+const rotaConta = () => (Conta.ATIVA && D.ROTAS.find((r) => location.hash === `#/${r}`)) || null;
+// telas com respostas em andamento nao podem ser redesenhadas quando a previsao chega
+const naoRedesenhar = () => !ler() || location.hash === '#/nivel' || rotaConta() || location.hash === '#/privacidade';
+
+function mostrarBarra() {
+  if (!Conta.ATIVA) return;
+  let barra = document.querySelector('.barra');
+  if (!barra) {
+    barra = document.createElement('nav');
+    barra.className = 'barra';
+    barra.setAttribute('aria-label', 'Partes do app');
+    document.body.append(barra);
+    document.body.classList.add('com-barra');
+  }
+  barra.hidden = !ler() || location.hash === '#/nivel';
+  barra.innerHTML = D.barra(rotaConta() ?? (location.hash === '#/privacidade' ? 'perfil' : 'praias'));
+}
+
 function desenhar() {
+  mostrarBarra();
+  if (Conta.ATIVA && location.hash === '#/privacidade') return D.telaPrivacidade();
   if (!ler() || location.hash === '#/nivel') return telaNivel();
   if (location.hash === '#/sobre') return telaSobre();
+  if (rotaConta()) return D.desenhar(rotaConta());
   if (!previsao) { tela.innerHTML = '<p class="aviso">Lendo o mar…</p>'; return; }
   const praia = location.hash.match(/^#\/praia\/(\w+)/);
   return praia ? telaPraia(praia[1]) : telaRanking();
@@ -318,15 +344,23 @@ async function atualizar() {
     [previsao] = await Promise.all([carregarPrevisao(), R.buscarAjustes()]);
     dia = Math.min(dia, dias().length - 1);
     // nao redesenha o questionario, para nao apagar as respostas
-    if (ler() && location.hash !== '#/nivel') desenhar();
+    if (!naoRedesenhar()) desenhar();
+    else D.atualizarPrevisao();
   } catch (erro) {
     console.error(erro);
-    tela.innerHTML = '<p class="aviso">Não consegui buscar a previsão. Verifique a internet e abra de novo.</p>';
+    if (!naoRedesenhar()) tela.innerHTML = '<p class="aviso">Não consegui buscar a previsão. Verifique a internet e abra de novo.</p>';
   }
+}
+
+async function voltarDoGoogle() {
+  await Conta.usuario().catch(console.error);
+  history.replaceState(null, '', `${location.pathname}#/ondas`);
+  desenhar();
 }
 
 desenhar();
 atualizar();
+if (Conta.ATIVA && Conta.voltandoDoGoogle()) voltarDoGoogle();
 addEventListener('online', R.enviarFila);
 // atualiza se a previsao tiver mais de 1 hora: ao voltar para o app e com ele aberto na tela
 function atualizarSeVelha() {
