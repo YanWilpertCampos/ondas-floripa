@@ -24,6 +24,9 @@ igual('terral: vento de O em praia virada a L', C.tipoVento(270, 90), 'terral');
 igual('maral: vento de L', C.tipoVento(90, 90), 'maral');
 igual('cruzado: vento de S', C.tipoVento(180, 90), 'cruzado');
 igual('energia 1 m 10 s', Math.round(C.energia(1, 10) * 10), 49);
+igual('energia fraca', C.nomeEnergia(1.1), 'fraca');
+igual('energia media', C.nomeEnergia(5), 'média');
+igual('energia forte', C.nomeEnergia(12), 'forte');
 const cm = (altura, de, t) => Math.round(C.tamanhoNaPraia(altura, de, t, praia) * 100);
 igual('arrebentacao 1 m 10 s', cm(1, 90, 10), 155);
 igual('periodo longo quebra maior', cm(1, 90, 12) > cm(1, 90, 6), true);
@@ -59,12 +62,18 @@ const codigo = await (await fetch('planilha.gs', { cache: 'no-store' })).text();
 const abas = {};
 const novaAba = () => {
   const linhas = [];
-  return { linhas, appendRow: (l) => linhas.push(l.map(String)), getRange: () => ({ setNumberFormat() {} }), getDataRange: () => ({ getDisplayValues: () => linhas }) };
+  return { linhas, appendRow: (l) => linhas.push(l.map(String)), getRange: (l, c) => ({ setNumberFormat() {}, setValue: (v) => { linhas[l - 1][c - 1] = v; } }), getDataRange: () => ({ getDisplayValues: () => linhas }) };
 };
+const arquivos = {};
+let dia = '2027-01-02';
+const Util = { formatDate: (d, z, f) => (f === 'HH:mm' ? '09:15' : dia), getUuid: () => 'id-' + (Object.keys(arquivos).length + 1), base64Decode: (t) => t, base64Encode: (t) => t, newBlob: (b, tipo, nome) => ({ b, nome }) };
+const lista = (itens) => { let i = 0; return { hasNext: () => i < itens.length, next: () => itens[i++] }; };
+const pastaFalsa = { createFile: (blob) => { const id = 'arq' + Object.keys(arquivos).length; const a = { id, lixo: false, getId: () => id, getName: () => blob.nome, isTrashed: () => a.lixo, setTrashed: (v) => { a.lixo = v; }, getBlob: () => ({ getBytes: () => blob.b }) }; arquivos[id] = a; return a; }, getFiles: () => lista(Object.values(arquivos)) };
+const Drive = { getFoldersByName: () => lista([pastaFalsa]), createFolder: () => pastaFalsa, getFileById: (id) => arquivos[id] };
 const Planilha = { getActiveSpreadsheet: () => ({ getSheetByName: (n) => abas[n], insertSheet: (n) => (abas[n] = novaAba()) }) };
 const Conteudo = { MimeType: {}, createTextOutput: (t) => ({ setMimeType: () => JSON.parse(t) }) };
 const Trava = { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) };
-const gs = new Function('SpreadsheetApp', 'ContentService', 'LockService', `${codigo}; return { doGet, doPost };`)(Planilha, Conteudo, Trava);
+const gs = new Function('SpreadsheetApp', 'ContentService', 'LockService', 'DriveApp', 'Utilities', `${codigo}; return { doGet, doPost };`)(Planilha, Conteudo, Trava, Drive, Util);
 const votar = (aparelho, resposta, extra = {}) => gs.doPost({ parameter: { praia: 'campeche', dia: '2027-01-02', hora: '08:00', estimativa: '1.20', resposta, base: '1', aparelho, ...extra } });
 
 igual('aceita voto valido', votar('aparelho01', 'maior').ok, true);
@@ -76,6 +85,23 @@ votar('aparelho03', 'sim');
 igual('3 celulares: dois maior e um sim', gs.doGet().ajustes['campeche|1'], 1.103);
 igual('recusa praia inventada', votar('aparelho04', 'sim', { praia: 'xyz' }).ok, false);
 igual('recusa formula', votar('aparelho04', 'sim', { dia: '=1+1' }).ok, false);
+
+const foto = (extra = {}) => gs.doPost({ parameter: { acao: 'foto', praia: 'campeche', aparelho: 'aparelho01', imagem: '/9j/AAAA', ...extra } }).ok;
+const hoje = () => gs.doGet({ parameter: { acao: 'fotos', praia: 'campeche' } }).fotos;
+igual('foto aceita', foto(), true);
+igual('recusa o que nao e JPEG', foto({ imagem: 'PHN2Zz4=' }), false);
+igual('aparece hoje', hoje().length, 1);
+igual('com horario', hoje()[0].hora, '09:15');
+gs.doPost({ parameter: { acao: 'denunciar', id: hoje()[0].id } });
+igual('denunciada some', hoje().length, 0);
+for (let i = 0; i < 4; i++) foto();
+igual('limite por celular', foto(), false);
+dia = '2027-01-03';
+igual('no dia seguinte some', hoje().length, 0);
+foto();
+igual('antigas vao para a lixeira', Object.values(arquivos).filter((a) => a.lixo).length, 5);
+const { pedacos } = await import('./js/rosto.js');
+igual('examina a foto inteira e em pedacos', pedacos(100, 100).length, 1 + 9 + 25 + 81);
 
 document.querySelector('#saida').textContent = falhas.length ? `FALHOU ${falhas.length}/${total}\n${falhas.join('\n')}` : `OK ${total}/${total}`;
 </script>

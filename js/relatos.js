@@ -11,7 +11,7 @@ const ler = (chave, padrao) => {
 };
 
 // codigo aleatorio, so para contar um voto por celular
-function aparelho() {
+export function aparelho() {
   let id = localStorage.getItem('aparelho');
   if (!id) {
     id = Math.random().toString(36).slice(2, 12).padEnd(10, '0');

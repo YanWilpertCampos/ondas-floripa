@@ -3,6 +3,7 @@ import { carregarPrevisao } from './dados.js';
 import { MARE } from '../dados/mare-2027.js';
 import * as C from './calculos.js';
 import * as R from './relatos.js';
+import { blocoFotos, mostrarFotos } from './fotos.js';
 
 const tela = document.querySelector('#tela');
 const NIVEIS = { iniciante: 'Iniciante', intermediario: 'Intermediário', avancado: 'Avançado' };
@@ -131,6 +132,7 @@ function telaPraia(id) {
       <a class="botao" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}">Ir de Maps</a>
     </div>
     ${p.acesso ? `<p class="acesso">${p.acesso}</p>` : ''}
+    ${blocoFotos(p)}
     <section><h2>Ondas e vento</h2>
       <div class="rolagem"><table><thead><tr><th></th><th>Nota</th><th>Na praia</th><th>Mar aberto</th><th>Vento</th><th>Energia</th></tr></thead>
       <tbody>${linhas}</tbody></table></div>
@@ -139,6 +141,7 @@ function telaPraia(id) {
     ${blocoMare(data)}
     ${blocoRelato(p)}`;
   ligarRelato(p);
+  mostrarFotos(p);
 }
 
 const agoraSP = (atraso = 0) => new Date(Date.now() - atraso).toLocaleString('sv-SE', { timeZone: 'America/Sao_Paulo' });
