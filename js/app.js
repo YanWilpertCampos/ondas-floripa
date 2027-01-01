@@ -116,7 +116,7 @@ function telaPraia(id) {
         <td>${br(a.tamanho)} m</td>
         <td>${br(h.altura)} m<small>${Math.round(h.periodo)} s ${C.cardeal(h.swellDe)}</small></td>
         <td>${Math.round(h.vento)} km/h ${C.cardeal(h.ventoDe)}<small>${a.tipo} · raj. ${Math.round(h.rajada)}</small></td>
-        <td>${Math.round(C.energia(h.altura, h.periodo))}</td></tr>`;
+        <td>${C.nomeEnergia(C.energia(h.altura, h.periodo))}<small>${br(C.energia(h.altura, h.periodo))} kW/m</small></td></tr>`;
     }).join('');
   const destaque = m ? `<section class="destaque">
       <span class="nota ${classeNota(m.a.nota)}">${br(m.a.nota)}</span>
@@ -132,7 +132,7 @@ function telaPraia(id) {
     </div>
     ${p.acesso ? `<p class="acesso">${p.acesso}</p>` : ''}
     <section><h2>Ondas e vento</h2>
-      <div class="rolagem"><table><thead><tr><th></th><th>Nota</th><th>Na praia</th><th>Mar aberto</th><th>Vento</th><th>Energia<small>kW/m</small></th></tr></thead>
+      <div class="rolagem"><table><thead><tr><th></th><th>Nota</th><th>Na praia</th><th>Mar aberto</th><th>Vento</th><th>Energia</th></tr></thead>
       <tbody>${linhas}</tbody></table></div>
       <small>Sol: ${sol[data]?.[0]} às ${sol[data]?.[1]}. Período ${horas.some((h) => h.pico) ? 'de pico (ECMWF)' : 'médio'}.</small>
     </section>

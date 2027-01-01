@@ -16,7 +16,7 @@ export const PRAIAS = [
   { id: 'ingleses', nome: 'Ingleses', regiao: 'Norte', face: 56, swell: [], fator: 1, mar: [-27.4294, -48.3965], destino: [-27.4304, -48.3987] },
   { id: 'matadeiro', nome: 'Matadeiro', regiao: 'Sul', face: 48, swell: ['L'], fator: 1, mar: [-27.7544, -48.4990], destino: [-27.7515, -48.5100], acesso: 'O carro fica na Armação; o resto é a pé.' },
   { id: 'armacao', nome: 'Armação', regiao: 'Sul', face: 91, swell: ['S', 'SE'], fator: 1, mar: [-27.7360, -48.5079], destino: [-27.7511, -48.5102] },
-  { id: 'morro', nome: 'Morro das Pedras', regiao: 'Sul', face: 117, swell: ['S'], fator: 1, mar: [-27.7107, -48.5002], destino: [-27.7107, -48.5002] },
+  { id: 'morro', nome: 'Morro das Pedras', regiao: 'Sul', face: 117, swell: ['S'], fator: 0.97, calibrado: true, mar: [-27.7107, -48.5002], destino: [-27.7107, -48.5002] },
   { id: 'lagoinha', nome: 'Lagoinha do Leste', regiao: 'Sul', face: 110, swell: ['S', 'L'], fator: 1, mar: [-27.7740, -48.4869], destino: [-27.7801, -48.5074], acesso: 'Só por trilha ou barco. O mapa leva até o Pântano do Sul.' },
   { id: 'acores', nome: 'Açores', regiao: 'Sul', face: 144, swell: ['S', 'SE'], fator: 1, mar: [-27.7845, -48.5245], destino: [-27.7857, -48.5262] },
 ];

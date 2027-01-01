@@ -16,6 +16,9 @@ export function tipoVento(ventoDe, face) {
 // Energia em aguas profundas, kW por metro de crista.
 export const energia = (altura, periodo) => 0.49 * altura * altura * periodo;
 
+// Faixas provisorias, a calibrar com os relatos (30/12: 1,1 kW/m foi "pouca energia").
+export const nomeEnergia = (kw) => (kw < 3 ? 'fraca' : kw < 10 ? 'média' : 'forte');
+
 // Estimativa NAO calibrada do tamanho na praia:
 // 1) reduz a altura de mar aberto conforme o angulo do swell com a praia;
 // 2) aplica a formula de arrebentacao de Komar e Gaughan (periodo longo quebra maior);
