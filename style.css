@@ -129,6 +129,15 @@ dialog::backdrop { background: #042c3d99; }
 .pergunta p { margin: 0 0 20px; font-family: var(--poster); font-size: 1.2rem; font-weight: 700; line-height: 1.35; }
 .pergunta .botoes { display: flex; gap: 12px; margin: 0; }
 .pergunta .botao { flex: 1; }
+/* ajuste da foto de perfil */
+.enquadrar { max-height: 96vh; }
+.enquadrar p { margin: 0 0 12px; }
+.folha .botao + .acoes { margin: 16px 0 0; }
+.palco { position: relative; height: min(330px, 44vh); overflow: hidden; border-radius: 20px 14px 22px 16px; background: #8fd3e3; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; }
+.solta { position: absolute; left: 0; top: 0; max-width: none; transform-origin: 0 0; pointer-events: none; }
+.moldura { position: absolute; inset: 0; margin: auto; width: 231px; height: 220px; border-radius: 47% 53% 44% 56% / 55% 46% 54% 45%; box-shadow: 0 0 0 3px #fff, 0 0 0 999px #042c3d99; pointer-events: none; }
+.zoom { display: flex; align-items: center; gap: 12px; margin: 14px 4px 18px; font: 700 1.5rem/1 var(--poster); color: var(--mar-fundo); }
+.zoom input { flex: 1; min-width: 0; height: 32px; }
 .botao.claro { color: var(--texto); text-shadow: none; background: repeating-linear-gradient(177deg, #0000 0 7px, #8a623314 7px 8px, #0000 8px 15px), linear-gradient(#f3e0b8, #e3c992); box-shadow: 0 4px 0 #b89658, 0 8px 12px #5d3a1d2e; }
 dialog[open] { animation: subir .28s ease-out; }
 @keyframes subir { from { transform: translateY(60%); opacity: .3; } }

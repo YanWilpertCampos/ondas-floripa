@@ -8,6 +8,7 @@ import { CONTATO } from './config.js';
 import { abrirPopup, perguntar } from './graficos.js';
 import { escolher, preparar, mostrarImagens, guardar, adiantar, manterSo, esquecerTudo } from './album.js';
 import { criarZip } from './zip.js';
+import { enquadrar } from './enquadrar.js';
 
 export const ROTAS = ['galera', 'registrar', 'ondas', 'perfil'];
 const NIVEIS = { iniciante: 'Iniciante', intermediario: 'Intermediário', avancado: 'Avançado' };
@@ -446,7 +447,7 @@ function telaGalera() {
 }
 
 // ---------- perfil ----------
-const rosto = (classe) => (eu.foto ? `<span class="pessoa ${classe} com-foto"><img data-foto="${eu.foto}" ${classe === 'grande' ? 'data-mini' : ''} alt=""></span>` : `<span class="pessoa ${classe}">${Q.seguro(eu.nome.slice(0, 2).toUpperCase())}</span>`);
+const rosto = (classe) => (eu.foto ? `<span class="pessoa ${classe} com-foto"><img data-foto="${eu.foto}" data-mini alt=""></span>` : `<span class="pessoa ${classe}">${Q.seguro(eu.nome.slice(0, 2).toUpperCase())}</span>`);
 let quantasFotos = 12;
 const nomeDoMes = (m) => `${Q.MESES[Number(m.slice(5)) - 1]} de ${m.slice(0, 4)}`;
 
@@ -502,7 +503,7 @@ function telaPerfil() {
 
 function fotoDoPerfil() {
   abrirPopup('Sua foto', `<div class="centro">${rosto('enorme')}</div><button class="botao" data-por-foto>${eu.foto ? 'Trocar foto' : 'Colocar foto'}</button>
-    ${eu.foto ? '<p class="centro"><button class="link" data-sem-foto>Usar só as iniciais</button></p>' : ''}<small class="centro" style="margin-top:14px">A galera vai ver esta foto só nas quedas que você mostrar.</small>`);
+    ${eu.foto ? '<p class="acoes"><button class="link" data-enquadrar>Ajustar foto</button><button class="link" data-sem-foto>Usar só as iniciais</button></p>' : ''}<small class="centro" style="margin-top:14px">A galera vai ver esta foto só nas quedas que você mostrar.</small>`);
   const popup = document.querySelector('#popup');
   const folha = popup.querySelector('.folha');
   mostrarImagens(folha);
@@ -516,10 +517,12 @@ function fotoDoPerfil() {
     await Conta.apagarFoto(eu.id, antiga);
   };
   const por = folha.querySelector('[data-por-foto]');
-  por.onclick = () => escolher((arquivo) => comBotao(por, folha, async () => {
+  const usar = async (arquivo) => {
+    avisar(folha, 'Abrindo a foto…');
+    let pronta;
+    try { pronta = await preparar(arquivo, enquadrar); } catch (erro) { console.error(erro); return avisar(folha, 'Não consegui abrir essa foto. Tente outra.'); }
+    if (!pronta) return folha.querySelector('.aviso')?.remove(); // desistiu
     avisar(folha, 'Enviando a foto…');
-    const pronta = await preparar(arquivo).catch((erro) => { console.error(erro); return null; });
-    if (!pronta) return avisar(folha, 'Não consegui abrir essa foto. Tente outra.');
     // ja mostra a foto escolhida enquanto envia; se falhar, volta a anterior
     const moldura = folha.querySelector('.pessoa');
     const previa = document.createElement('span');
@@ -527,7 +530,11 @@ function fotoDoPerfil() {
     previa.append(Object.assign(new Image(), { src: URL.createObjectURL(pronta.mini), alt: '' }));
     moldura.replaceWith(previa);
     try { await trocar(await enviarFoto(pronta)); } catch (erro) { previa.replaceWith(moldura); throw erro; }
-  }));
+  };
+  por.onclick = () => escolher((arquivo) => comBotao(por, folha, () => usar(arquivo)));
+  // a foto inteira fica guardada; da para mudar o enquadramento sem escolher de novo
+  const ajustar = folha.querySelector('[data-enquadrar]');
+  if (ajustar) ajustar.onclick = () => comBotao(ajustar, folha, async () => { avisar(folha, 'Abrindo a foto…'); await usar(new Blob([await Conta.baixarFoto(eu.foto)], { type: 'image/jpeg' })); });
   const sem = folha.querySelector('[data-sem-foto]');
   if (sem) sem.onclick = async () => { if (await perguntar('Tem certeza que deseja apagar a foto do perfil?')) comBotao(sem, folha, () => trocar(null)); };
 }

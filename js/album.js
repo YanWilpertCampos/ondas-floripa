@@ -19,11 +19,13 @@ const emJpeg = (canvas, qualidade) => new Promise((certo, errado) => {
 });
 
 // Regravar a imagem apaga a localizacao guardada no arquivo. O servidor aceita ate 1 MB.
-export async function preparar(arquivo) {
+// recortar (opcional): a pessoa escolhe o pedaço que vira miniatura. Devolve null se ela desistir.
+export async function preparar(arquivo, recortar) {
   const canvas = await reduzir(arquivo);
   let grande = await emJpeg(canvas, 0.75);
   if (grande.size > 1e6) grande = await emJpeg(canvas, 0.45);
-  return { grande, mini: await emJpeg(await reduzir(canvas, 360), 0.7) };
+  const mini = recortar ? await recortar(canvas) : await emJpeg(await reduzir(canvas, 360), 0.7);
+  return mini && { grande, mini };
 }
 
 // ---------- copia no celular ----------
