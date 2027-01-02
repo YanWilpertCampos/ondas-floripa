@@ -359,15 +359,9 @@ async function atualizar() {
   }
 }
 
-async function voltarDoGoogle() {
-  await Conta.usuario().catch(console.error);
-  history.replaceState(null, '', `${location.pathname}#/ondas`);
-  desenhar();
-}
 
 desenhar();
 atualizar();
-if (Conta.ATIVA && Conta.voltandoDoGoogle()) voltarDoGoogle();
 addEventListener('online', R.enviarFila);
 // atualiza se a previsao tiver mais de 1 hora: ao voltar para o app e com ele aberto na tela
 function atualizarSeVelha() {

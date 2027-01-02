@@ -1,7 +1,7 @@
 // Conversa com o Supabase: entrar, perfil e quedas.
-import { SUPABASE_URL, SUPABASE_CHAVE, CONTATO } from './config.js';
+import { SUPABASE_URL, SUPABASE_CHAVE, GOOGLE_CLIENTE, CONTATO } from './config.js';
 
-export const ATIVA = Boolean(SUPABASE_URL && SUPABASE_CHAVE && CONTATO);
+export const ATIVA = Boolean(SUPABASE_URL && SUPABASE_CHAVE && GOOGLE_CLIENTE && CONTATO);
 // copia oficial de @supabase/supabase-js 2.121.0 (dist/umd, licenca MIT), para nao depender de outro site
 const BIBLIOTECA = new URL('./externo/supabase-2.121.0.js', import.meta.url).href;
 const ASSINATURA = 'sha256-TsO36HseQcOxHmL/OloGa7jzXMGKnwbql+A+1YlSt4I=';
@@ -18,7 +18,7 @@ const carregar = () => new Promise((certo, errado) => {
 let promessa = null;
 function cliente() {
   promessa ??= carregar()
-    .then(({ createClient }) => createClient(SUPABASE_URL, SUPABASE_CHAVE, { auth: { flowType: 'pkce' } }))
+    .then(({ createClient }) => createClient(SUPABASE_URL, SUPABASE_CHAVE, { auth: { flowType: 'pkce', detectSessionInUrl: false } }))
     .catch((erro) => { promessa = null; throw erro; });
   return promessa;
 }
@@ -30,19 +30,69 @@ async function pedir(fazer) {
   return data;
 }
 
+// ---------- entrar com Google ----------
+// O Google devolve a pessoa direto para o app, com um comprovante (id_token) depois do #.
+// Assim a tela do Google mostra o endereco do app, e nao o do Supabase.
+// Travas: codigos sorteados a cada entrada, usados uma vez so, e endereco limpo antes de tudo.
+const GOOGLE = 'https://accounts.google.com/o/oauth2/v2/auth';
+const PEDIDO = 'entrada-google';
+const VALIDADE = 30 * 60 * 1000;
+
+const sortear = () => Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, '0')).join('');
+const resumir = async (texto) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(texto))), (b) => b.toString(16).padStart(2, '0')).join('');
+
+export async function entrar() {
+  const pedido = { state: sortear(), nonce: sortear(), t: Date.now() };
+  const endereco = `${GOOGLE}?${new URLSearchParams({
+    client_id: GOOGLE_CLIENTE,
+    redirect_uri: new URL('./', location.href).href,
+    response_type: 'id_token',
+    scope: 'openid email profile',
+    prompt: 'select_account',
+    state: pedido.state,
+    nonce: await resumir(pedido.nonce), // o Supabase confere com o original, que nao sai do celular ate a volta
+  })}`;
+  localStorage.setItem(PEDIDO, JSON.stringify(pedido));
+  location.assign(endereco);
+}
+
+async function concluir(volta) {
+  let pedido = null;
+  try { pedido = JSON.parse(localStorage.getItem(PEDIDO)); } catch { /* pedido ilegivel: recusa abaixo */ }
+  localStorage.removeItem(PEDIDO);
+  // so vale a volta de uma entrada comecada neste celular, ha pouco tempo
+  if (!pedido?.state || pedido.state !== volta.get('state') || Date.now() - pedido.t > VALIDADE) return 'Não deu para confirmar a entrada. Tente de novo.';
+  if (!volta.get('id_token')) return 'A entrada com o Google não foi concluída.';
+  try {
+    await pedir((c) => c.auth.signInWithIdToken({ provider: 'google', token: volta.get('id_token'), nonce: pedido.nonce }));
+    return '';
+  } catch (erro) {
+    console.error(erro);
+    return 'Não deu para entrar agora. Confira a internet e tente de novo.';
+  }
+}
+
+let chegada = Promise.resolve('');
+if (ATIVA && /^#(.*&)?(id_token|error)=/.test(location.hash)) {
+  const volta = new URLSearchParams(location.hash.slice(1));
+  history.replaceState(null, '', `${location.pathname}#/ondas`);
+  chegada = concluir(volta);
+}
+
+// aviso da ultima tentativa de entrar, mostrado uma vez so
+export async function avisoEntrada() {
+  const aviso = await chegada;
+  chegada = Promise.resolve('');
+  return aviso;
+}
+
 export async function usuario() {
+  await chegada;
   const { data, error } = await (await cliente()).auth.getSession();
   if (error?.name === 'AuthRetryableFetchError') throw new Error('sem conexao');
   return data.session?.user ?? null;
 }
 
-export const entrar = () => pedir((c) => c.auth.signInWithOAuth({
-  provider: 'google',
-  options: { redirectTo: location.origin + location.pathname, queryParams: { prompt: 'select_account' } },
-}));
-
-// volta do Google: o endereco traz ?code=... (ou ?error=...)
-export const voltandoDoGoogle = () => /[?&](code|error)=/.test(location.search);
 
 export async function sair() {
   await (await cliente()).auth.signOut({ scope: 'local' });

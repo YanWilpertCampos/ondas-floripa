@@ -7,12 +7,13 @@
   color-scheme: light;
 }
 * { box-sizing: border-box; }
-html { background: var(--areia); }
+/* a cor de fundo e o ceu, porque o iPhone pinta com ela a faixa do relogio; a areia vem por cima, no body */
+html { background: #2b80b8; }
 body {
   margin: 0; min-height: 100vh; overflow-x: hidden; color: var(--texto); font: 16px/1.45 'Avenir Next', -apple-system, system-ui, sans-serif;
-  background-color: var(--areia);
-  background-image: radial-gradient(#b8945a40 1px, transparent 1.6px), radial-gradient(#fff9 1px, transparent 1.6px);
-  background-size: 17px 19px, 23px 29px; background-position: 0 0, 7px 11px;
+  background-color: #2b80b8;
+  background-image: radial-gradient(#b8945a40 1px, transparent 1.6px), radial-gradient(#fff9 1px, transparent 1.6px), linear-gradient(var(--areia), var(--areia));
+  background-size: 17px 19px, 23px 29px, auto; background-position: 0 0, 7px 11px, 0 0;
 }
 main { max-width: 560px; margin: 0 auto; padding: 0 14px calc(env(safe-area-inset-bottom) + 28px); }
 a { color: var(--mar-fundo); }
@@ -20,11 +21,15 @@ a { color: var(--mar-fundo); }
 /* topo: ceu, sol, mar e a espuma chegando na areia */
 .topo {
   position: relative; isolation: isolate; color: #fff; text-shadow: 0 1px 6px #0437;
+  --h: 114px; /* altura do horizonte, contada de baixo */
   margin: 0 calc(50% - 50vw) 8px; padding: calc(env(safe-area-inset-top) + 14px) calc(50vw - 50%) 46px;
-  background: linear-gradient(180deg, #1c75ad 0, #4aa6d0 calc(100% - 118px), #ffdc9e calc(100% - 104px), #138f9b calc(100% - 103px), #0b7592 calc(100% - 55px), #086684 100%);
+  background: linear-gradient(180deg, #2b80b8 0, #4a9fca calc(100% - var(--h) - 34px), #7cc0d6 calc(100% - var(--h)), #3f9fb3 calc(100% - var(--h) + 20px), #0f7c97 calc(100% - var(--h) + 52px), #0b7592 100%);
 }
+.topo > .dias, .topo > .lema { margin-top: 26px; } /* afasta o titulo do horizonte */
+.topo:not(:has(> .dias, > .lema)) { --h: 136px; padding-top: calc(env(safe-area-inset-top) + 50px); }
+.topo:not(:has(> .dias, > .lema, .voltar)) { --h: 108px; }
 .topo > header, .topo > .dias { position: relative; }
-.topo::before { content: ''; position: absolute; z-index: -1; bottom: 103px; right: 9%; width: 52px; height: 28px; border-radius: 52px 52px 0 0; background: #ffd166; box-shadow: 0 -4px 30px 10px #ffd16680; }
+.topo::before { content: ''; position: absolute; z-index: -1; bottom: calc(var(--h) - 6px); right: 9%; width: 52px; height: 32px; border-radius: 52px 52px 0 0; background: linear-gradient(#ffd873 55%, #ffd87300); filter: drop-shadow(0 0 14px #ffe3a099); }
 .mar { position: absolute; left: 0; right: 0; bottom: -1px; height: 60px; overflow: hidden; z-index: -1; }
 .mar svg { position: absolute; bottom: 0; left: 0; width: 200%; height: 60px; animation: correr 11s linear infinite; }
 .mar svg + svg { animation-duration: 17s; animation-direction: reverse; }
@@ -191,6 +196,20 @@ button:disabled { opacity: .55; }
 .mes .marcado { background: #b3541e; }
 .pico { display: grid; grid-template-columns: 128px 1fr 24px; align-items: center; gap: 8px; font-size: .88rem; padding: 4px 0; }
 .pico u { display: block; height: 12px; border-radius: 3px 8px 8px 3px; background: var(--mar); }
+/* quedas por mes, no perfil */
+.ano { display: flex; align-items: center; justify-content: center; gap: 18px; }
+.ano b { font: 700 1.2rem var(--poster); color: var(--mar-fundo); }
+.ano button { width: 40px; height: 38px; border: 0; cursor: pointer; border-radius: 50% 46% 52% 48%; background: var(--mar); color: #fff; font: 700 1.2rem/1 var(--poster); }
+.ano button:disabled { opacity: .25; }
+.meses { display: grid; grid-template-columns: repeat(12, 1fr); gap: 2px; margin: 10px 0; }
+.meses button { display: grid; grid-template-rows: 18px 84px 24px; justify-items: center; align-items: end; min-width: 0; padding: 0; border: 0; background: none; color: var(--suave); font: 600 .74rem var(--poster); cursor: pointer; border-radius: 10px; }
+.meses u { display: block; width: 62%; min-height: 3px; border-radius: 6px 8px 2px 2px; background: #8fc6d2; }
+.meses i { font-style: normal; align-self: center; }
+.meses .ativo { background: #ffe08a80; color: var(--texto); }
+.meses .ativo u { background: var(--mar); }
+.meses button:disabled { opacity: .4; cursor: default; }
+.periodo { margin: 14px 0 0; text-align: center; font: 700 .95rem var(--poster); color: var(--mar-fundo); }
+.periodo + .numeros { margin-top: 6px; }
 .conta { list-style: none; margin: 0; padding: 0; }
 .conta li { padding: 5px 0; }
 .comentario { overflow-wrap: anywhere; white-space: pre-line; }

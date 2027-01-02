@@ -17,9 +17,9 @@ export function duracao(min) {
 
 export const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
 
-// periodo: 'mes', 'ano' ou 'tudo'; hoje: '2027-01-02'
+// periodo: 'mes', 'ano', 'tudo' ou um mes escolhido ('2026-12'); hoje: '2027-01-02'
 export function doPeriodo(lista, periodo, hoje) {
-  const inicio = { mes: hoje.slice(0, 7), ano: hoje.slice(0, 4), tudo: '' }[periodo];
+  const inicio = { mes: hoje.slice(0, 7), ano: hoje.slice(0, 4), tudo: '' }[periodo] ?? periodo;
   return lista.filter((q) => localDe(q.inicio).startsWith(inicio));
 }
 
@@ -33,6 +33,16 @@ export function resumo(lista) {
     picos: Object.entries(picos).sort((a, b) => b[1] - a[1]),
   };
 }
+
+// os doze meses do ano, com as quedas e os minutos de cada um
+export const porMes = (lista, ano) => Array.from({ length: 12 }, (_, i) => {
+  const id = `${ano}-${String(i + 1).padStart(2, '0')}`;
+  const r = resumo(lista.filter((q) => localDe(q.inicio).startsWith(id)));
+  return { id, quedas: r.quedas, minutos: r.minutos };
+});
+
+// mes com mais quedas; no empate, o de mais tempo na agua
+export const melhorMes = (meses) => meses.filter((m) => m.quedas).sort((a, b) => b.quedas - a.quedas || b.minutos - a.minutos)[0] ?? null;
 
 // os tres ultimos meses, do mais antigo ao atual: ['2026-11', '2026-12', '2027-01']
 export function ultimosMeses(hoje, quantos = 3) {

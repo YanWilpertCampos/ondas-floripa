@@ -28,12 +28,13 @@ export const iniciar = (c) => { ctx = c; };
 
 let eu = null; // { id, nome, nivel }
 // lembra quem entrou, para o diario abrir sem internet
-const lembrar = (p) => { eu = p; if (p) localStorage.setItem('conta-eu', JSON.stringify(p)); else { localStorage.removeItem('conta-eu'); lista = null; } };
+const lembrar = (p) => { eu = p; if (p) localStorage.setItem('conta-eu', JSON.stringify(p)); else { localStorage.removeItem('conta-eu'); lista = null; mesPerfil = null; } };
 const lembrado = () => { try { return JSON.parse(localStorage.getItem('conta-eu')); } catch { return null; } };
 let lista = null;
 let mes = null;
 let diaMarcado = null;
-let periodo = 'mes';
+let periodo = 'tudo'; // abre com todos os totais: mes e ano zeram na virada
+let mesPerfil = null; // mes escolhido na aba Por mês
 let queda = null; // o que esta sendo registrado
 let ultimaPraia = PRAIAS[0].id;
 export const lembrarPraia = (id) => { ultimaPraia = id; };
@@ -72,7 +73,7 @@ export async function desenhar(rota) {
       if (!eu) throw erro;
       return eu;
     });
-    if (!pessoa) { lembrar(null); if (ainda()) telaEntrar(); return; }
+    if (!pessoa) { lembrar(null); const aviso = await Conta.avisoEntrada(); if (ainda()) telaEntrar(aviso); return; }
     if (eu?.id !== pessoa.id) {
       const p = await Conta.perfil();
       lista = null;
@@ -99,12 +100,13 @@ export async function desenhar(rota) {
 const ACEITES = `<label><input type="checkbox" required> Tenho 18 anos ou mais</label>
   <label><input type="checkbox" required> Li e aceito a <a href="#/privacidade">política de privacidade</a></label>`;
 
-function telaEntrar() {
+function telaEntrar(aviso) {
   ctx.tela.innerHTML = `${ctx.topo('<header><h1>Seu diário</h1></header>' + lema('Guarde cada queda sua'))}
     <section><h2>O que você ganha</h2><ul class="onde"><li>Um calendário com os dias que você surfou</li><li>Suas horas na água e seus picos preferidos</li></ul></section>
     <section><form>${ACEITES}<button class="google">Entrar com Google</button>
       <small>Nesta fase, só entra quem recebeu convite. A previsão continua aberta, sem conta.</small></form></section>`;
   const form = ctx.tela.querySelector('form');
+  if (aviso) avisar(form, aviso);
   form.onsubmit = (e) => {
     e.preventDefault();
     comBotao(form.querySelector('button'), form, async () => {
@@ -326,15 +328,44 @@ function telaGalera() {
 }
 
 // ---------- perfil ----------
+const nomeDoMes = (m) => `${Q.MESES[Number(m.slice(5)) - 1]} de ${m.slice(0, 4)}`;
+
+function blocoMeses() {
+  const ano = Number(mesPerfil.slice(0, 4));
+  const atual = hoje().slice(0, 7);
+  const primeiro = Math.min(Number(atual.slice(0, 4)), ...lista.map((q) => Number(Q.localDe(q.inicio).slice(0, 4))));
+  const meses = Q.porMes(lista, ano);
+  const melhor = Q.melhorMes(meses);
+  const maior = melhor?.quedas ?? 1;
+  return `<section><h2>Mês a mês</h2><div class="ano"><button data-ano="-1" aria-label="Ano anterior" ${ano <= primeiro ? 'disabled' : ''}>‹</button><b>${ano}</b><button data-ano="1" aria-label="Próximo ano" ${ano >= Number(atual.slice(0, 4)) ? 'disabled' : ''}>›</button></div>
+    <div class="meses">${meses.map((m, i) => `<button data-mes="${m.id}" class="${m.id === mesPerfil ? 'ativo' : ''}" aria-pressed="${m.id === mesPerfil}" aria-label="${nomeDoMes(m.id)}, ${Q.plural(m.quedas, 'queda', 'quedas')}" ${m.id > atual ? 'disabled' : ''}><span>${m.quedas || ''}</span><u style="height:${(m.quedas / maior) * 84}px"></u><i>${Q.MESES[i][0]}</i></button>`).join('')}</div>
+    <p class="centro">${melhor ? `Você mais surfou em <b>${Q.MESES[Number(melhor.id.slice(5)) - 1].toLowerCase()}</b>: ${Q.plural(melhor.quedas, 'queda', 'quedas')}, ${Q.duracao(melhor.minutos)} na água.` : `Nenhuma queda em ${ano}.`}</p>
+    <small class="centro">Toque num mês para ver os totais dele.</small></section>`;
+}
+
 function telaPerfil() {
-  const r = Q.resumo(Q.doPeriodo(lista, periodo, hoje()));
+  const escolhendo = periodo === 'escolher';
+  // comeca no mes da ultima queda
+  mesPerfil ??= Q.localDe(lista[0]?.inicio ?? Date.now()).slice(0, 7);
+  const r = Q.resumo(Q.doPeriodo(lista, escolhendo ? mesPerfil : periodo, hoje()));
+  const vazio = escolhendo ? `Nenhuma queda em ${nomeDoMes(mesPerfil).toLowerCase()}.` : `Nenhuma queda ${periodo === 'mes' ? 'neste mês' : 'neste ano'} ainda. Toque em Tudo para ver as anteriores.`;
   const favorito = Q.resumo(lista).picos[0];
-  ctx.tela.innerHTML = `${ctx.topo('<header><h1>Meu perfil</h1></header>' + abas([['mes', 'Este mês'], ['ano', 'Este ano'], ['tudo', 'Tudo']], periodo))}
+  ctx.tela.innerHTML = `${ctx.topo('<header><h1>Meu perfil</h1></header>' + abas([['mes', 'Este mês'], ['ano', 'Este ano'], ['tudo', 'Tudo'], ['escolher', 'Por mês']], periodo))}
     <section><div class="linha"><span class="pessoa grande">${Q.seguro(eu.nome.slice(0, 2).toUpperCase())}</span><div><span class="nome">${Q.seguro(eu.nome)}</span><small>${NIVEIS[eu.nivel]}</small>${favorito ? `<small>Pico favorito: ${nomePraia(favorito[0])}</small>` : ''}</div></div>
-      <div class="numeros"><div><b>${r.quedas}</b><small>${r.quedas === 1 ? 'Queda' : 'Quedas'}</small></div><div><b>${Q.duracao(r.minutos)}</b><small>Na água</small></div><div><b>${r.ondas}</b><small>${r.ondas === 1 ? 'Onda' : 'Ondas'}</small></div><div><b>${r.picos.length}</b><small>${r.picos.length === 1 ? 'Pico' : 'Picos'}</small></div></div></section>
+      ${escolhendo ? `<p class="periodo">${nomeDoMes(mesPerfil)}</p>` : ''}<div class="numeros"><div><b>${r.quedas}</b><small>${r.quedas === 1 ? 'Queda' : 'Quedas'}</small></div><div><b>${Q.duracao(r.minutos)}</b><small>Na água</small></div><div><b>${r.ondas}</b><small>${r.ondas === 1 ? 'Onda' : 'Ondas'}</small></div><div><b>${r.picos.length}</b><small>${r.picos.length === 1 ? 'Pico' : 'Picos'}</small></div></div>${lista.length && !r.quedas ? `<small class="centro">${vazio}</small>` : ''}</section>
+    ${escolhendo ? blocoMeses() : ''}
     ${r.picos.length ? `<section><h2>Onde você mais surfou</h2>${r.picos.slice(0, 6).map(([p, n]) => `<div class="pico"><span>${nomePraia(p)}</span><u style="width:${(n / r.picos[0][1]) * 100}%"></u><b>${n}</b></div>`).join('')}</section>` : ''}
     <section><h2>Sua conta</h2><ul class="conta"><li><button class="link" data-acao="editar">Editar perfil</button></li><li><button class="link" data-acao="baixar">Baixar meus dados</button></li><li><a href="#/privacidade">Política de privacidade</a></li><li><button class="link" data-acao="sair">Sair da conta</button></li><li><button class="link" data-acao="apagar">Apagar minha conta e tudo que é meu</button></li></ul></section>`;
   ctx.tela.querySelectorAll('[data-aba]').forEach((b) => { b.onclick = () => { periodo = b.dataset.aba; telaPerfil(); }; });
+  ctx.tela.querySelectorAll('[data-mes]').forEach((b) => { b.onclick = () => { mesPerfil = b.dataset.mes; telaPerfil(); }; });
+  ctx.tela.querySelectorAll('[data-ano]').forEach((b) => {
+    b.onclick = () => {
+      const ano = Number(mesPerfil.slice(0, 4)) + Number(b.dataset.ano);
+      // no ano novo, abre no mes em que a pessoa mais surfou
+      mesPerfil = Q.melhorMes(Q.porMes(lista, ano))?.id ?? `${ano}-01`;
+      telaPerfil();
+    };
+  });
   const acoes = { editar, baixar, apagar, sair: async () => { await Conta.sair(); lembrar(null); queda = null; desenhar('perfil'); } };
   const secao = ctx.tela.querySelector('.conta').parentElement;
   ctx.tela.querySelectorAll('[data-acao]').forEach((b) => { b.onclick = () => comBotao(b, secao, async () => acoes[b.dataset.acao]()); });

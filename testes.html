@@ -117,6 +117,11 @@ const surfs = [{ praia: 'mole', inicio: '2027-02-01T01:00:00Z', minutos: 90, ond
 igual('noite de 31/1 conta em janeiro', Q.doPeriodo(surfs, 'mes', '2027-01-31').length, 2);
 igual('ano', Q.doPeriodo(surfs, 'ano', '2027-01-31').length, 2);
 igual('tudo', Q.doPeriodo(surfs, 'tudo', '2027-01-31').length, 3);
+igual('mes escolhido', Q.doPeriodo(surfs, '2026-12', '2027-01-31').length, 1);
+igual('quedas por mes', Q.porMes(surfs, 2027).map((m) => m.quedas).join(''), '200000000000');
+igual('melhor mes', Q.melhorMes(Q.porMes(surfs, 2027)).id, '2027-01');
+igual('empate vai para mais tempo', Q.melhorMes([{ id: 'a', quedas: 2, minutos: 60 }, { id: 'b', quedas: 2, minutos: 90 }]).id, 'b');
+igual('ano sem queda', Q.melhorMes(Q.porMes(surfs, 2025)), null);
 igual('resumo', JSON.stringify(Q.resumo(surfs)), '{"quedas":3,"minutos":180,"ondas":7,"picos":[["mole",2],["barra",1]]}');
 igual('texto da pessoa nao vira codigo', Q.seguro('<img src=x onerror="1">').includes('<'), false);
 
