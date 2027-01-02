@@ -127,3 +127,18 @@ export async function mostrarImagens(raiz) {
     }),
   ]);
 }
+
+// Fotos dos outros: endereco curto (5 minutos) e nada guardado no celular.
+export async function mostrarDaGalera(raizes) {
+  const imagens = raizes.flatMap((r) => [...r.querySelectorAll('img[data-alheia]:not([src])')]);
+  if (!imagens.length) return;
+  const sem = (i) => { const p = i.closest('[data-iniciais]'); if (p) { p.classList.remove('com-foto'); p.textContent = p.dataset.iniciais; } else i.remove(); };
+  try {
+    const links = await enderecos(imagens.map((i) => i.dataset.alheia), 300);
+    for (const i of imagens) {
+      const link = links.get(i.dataset.alheia);
+      i.onerror = () => sem(i);
+      if (link) i.src = link; else sem(i);
+    }
+  } catch (erro) { console.error(erro); imagens.forEach(sem); }
+}

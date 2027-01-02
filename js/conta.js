@@ -99,12 +99,13 @@ export async function sair() {
   await (await cliente()).auth.signOut({ scope: 'local' });
 }
 
-export const perfil = () => pedir((c) => c.from('perfis').select('nome, nivel, foto').maybeSingle());
+export const perfil = () => pedir((c) => c.from('perfis').select('nome, nivel, foto, galera_em').maybeSingle());
 // tudo o que guardamos da conta, para "Baixar meus dados"
 export async function meusDados() {
   const pessoa = await usuario();
-  const p = await pedir((c) => c.from('perfis').select('nome, nivel, foto, maior_de_18, aceitou_politica_em, criado_em').maybeSingle());
-  return { conta: { email: pessoa?.email, criada_em: pessoa?.created_at, dados_do_google: pessoa?.user_metadata }, perfil: p };
+  const p = await pedir((c) => c.from('perfis').select('nome, nivel, foto, maior_de_18, aceitou_politica_em, criado_em, galera_em').maybeSingle());
+  const interacoes = await pedir((c) => c.rpc('minhas_interacoes'));
+  return { conta: { email: pessoa?.email, criada_em: pessoa?.created_at, dados_do_google: pessoa?.user_metadata }, perfil: p, galera: interacoes };
 }
 export const criarPerfil = (p) => pedir((c) => c.from('perfis').insert({ ...p, maior_de_18: true }));
 export const mudarPerfil = (id, p) => pedir((c) => c.from('perfis').update(p).eq('id', id));
@@ -145,16 +146,28 @@ export async function enviarFoto(dono, { grande, mini }) {
 
 // enderecos temporarios (1 hora), guardados so enquanto o app esta aberto
 const links = new Map();
-export async function enderecos(nomes) {
+export async function enderecos(nomes, segundos = 3600) {
   const faltam = [...new Set(nomes)].filter((n) => !(links.get(n)?.ate > Date.now()));
   if (faltam.length) {
-    const novos = await pedir((c) => c.storage.from('fotos').createSignedUrls(faltam, 3600));
-    for (const { path, signedUrl } of novos) if (signedUrl) links.set(path, { url: signedUrl, ate: Date.now() + 50 * 6e4 });
+    const novos = await pedir((c) => c.storage.from('fotos').createSignedUrls(faltam, segundos));
+    for (const { path, signedUrl } of novos) if (signedUrl) links.set(path, { url: signedUrl, ate: Date.now() + segundos * 800 });
   }
   return new Map(nomes.map((n) => [n, links.get(n)?.url]));
 }
 
 export const baixarFoto = async (foto) => new Uint8Array(await (await pedir((c) => c.storage.from('fotos').download(`${foto}.jpg`))).arrayBuffer());
+
+// ---------- galera: tudo passa por funcoes do servidor, que conferem quem pode o que ----------
+const chamar = (nome, dados) => pedir((c) => c.rpc(nome, dados));
+export const galera = (depois) => chamar('galera', depois ? { depois_de: depois } : {});
+export const contarMarcadas = async () => (await pedir((c) => c.from('quedas').select('id').eq('quem_ve', 'galera'))).length;
+export const abrirGalera = (mostrar) => chamar('abrir_galera', { mostrar });
+export const darShaka = (qual, dar) => chamar('dar_shaka', { qual, dar });
+export const quemDeuShaka = (qual) => chamar('quem_deu_shaka', { qual });
+export const denunciar = (qual, por) => chamar('denunciar', { qual, por });
+export const quantasRever = () => chamar('quantas_rever');
+export const paraRever = () => chamar('para_rever');
+export const rever = (qual, liberar) => chamar('rever', { qual, liberar });
 
 export const mudarQueda = (id, m) => pedir((c) => c.from('quedas').update(m).eq('id', id));
 
@@ -197,7 +210,7 @@ export async function quedas(dono) {
   await limparLixo(dono).catch(console.error);
   const todas = [];
   for (let de = 0; ; de += 1000) {
-    const parte = await pedir((c) => c.from('quedas').select('id, praia, inicio, minutos, como, ondas, tamanho_visto, comentario, previsao, foto, quem_ve, foto_autorizada')
+    const parte = await pedir((c) => c.from('quedas').select('id, praia, inicio, minutos, como, ondas, tamanho_visto, comentario, previsao, foto, quem_ve, foto_autorizada, revisao')
       .order('inicio', { ascending: false }).order('id').range(de, de + 999));
     todas.push(...parte);
     if (parte.length < 1000) break;

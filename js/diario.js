@@ -9,8 +9,9 @@ import { abrirPopup, perguntar } from './graficos.js';
 import { escolher, preparar, mostrarImagens, guardar, adiantar, manterSo, esquecerTudo } from './album.js';
 import { criarZip } from './zip.js';
 import { enquadrar } from './enquadrar.js';
+import * as G from './galera.js';
 
-export const ROTAS = ['galera', 'registrar', 'ondas', 'perfil'];
+export const ROTAS = ['galera', 'registrar', 'ondas', 'perfil', 'rever'];
 const NIVEIS = { iniciante: 'Iniciante', intermediario: 'Intermediário', avancado: 'Avançado' };
 const ICONES = {
   praias: '<path d="M2 17q5-5 10 0t10 0M2 21q5-5 10 0t10 0M5 12a7 7 0 0 1 14 0"/>',
@@ -35,9 +36,16 @@ const QUEM = { eu: `<span class="quem">${CADEADO}Só eu</span>`, galera: `<span 
 // temFoto: so pede a concordancia quando ha foto para mostrar
 const blocoQuem = (quem, temFoto, autorizada) => `${escolhas('quem_ve', Object.entries(QUEM), quem)}
   ${quem === 'galera' ? `<small>A galera vai ver seu nome, sua foto de perfil, a praia, o dia, os números, a foto e o comentário. Nunca a sua localização.</small>
-    <small>A Galera ainda não abriu: até lá, só você vê. Quando abrir, o app pergunta antes de mostrar.</small>
     ${temFoto ? `<label><input type="checkbox" name="foto_autorizada" ${autorizada ? 'checked' : ''}> Quem aparece na foto é maior de 18 e concordou</label>` : ''}`
     : '<small>Toda queda começa em "Só eu". Você pode mudar depois.</small>'}`;
+
+const REVISAO = {
+  aberta: '<div class="revisao"><b>Em revisão</b><small>Alguém denunciou esta queda. Ela saiu da Galera até ser revista por quem cuida do app.</small></div>',
+  retirada: `<div class="revisao"><b>Retirada da Galera</b><small>Ela continua no seu diário, mas não pode ser mostrada de novo. Se achar que foi engano, escreva para ${Q.seguro(CONTATO)}.</small></div>`,
+};
+
+// em revisao so enquanto marcada para a galera; voltando para "Só eu", e uma queda comum
+const revisaoDe = (q) => (q.revisao === 'aberta' && q.quem_ve !== 'galera' ? null : q.revisao);
 
 let eu = null; // { id, nome, nivel, foto }
 // lembra quem entrou, para o diario abrir sem internet
@@ -57,6 +65,7 @@ export const lembrarPraia = (id) => { ultimaPraia = id; };
 const hoje = () => Q.localDe(Date.now()).slice(0, 10);
 
 export function barra(ativa) {
+  if (ativa === 'rever') ativa = 'perfil';
   const itens = [['praias', 'Praias'], ['galera', 'Galera'], ['registrar', 'Registrar'], ['ondas', 'Diário'], ['perfil', 'Perfil']];
   return itens.map(([id, n]) => `<a href="#/${id === 'praias' ? '' : id}" ${id === ativa ? 'aria-current="page"' : ''} class="${id === ativa ? 'ativo ' : ''}${id === 'registrar' ? 'mais' : ''}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICONES[id]}</svg>${n}</a>`).join('');
 }
@@ -72,6 +81,10 @@ const explicar = (erro) => {
   if (erro.codigo === '42501') return 'Este e-mail do Google ainda não tem convite para o teste.';
   return erro.codigo ? 'Não deu certo. Tente de novo daqui a pouco.' : 'Sem conexão agora. Tente de novo quando tiver sinal.';
 };
+
+// so aparece para os outros quem ja respondeu se quer mostrar as quedas antigas
+const abrirGalera = () => G.garantirAbertura(eu, (mostrar) => { lembrar({ ...eu, galera_em: new Date().toISOString() }); if (!mostrar) lista = null; });
+const ajudas = () => ({ ctx, hoje, nomePraia, avisar, comBotao });
 
 // roda a acao com o botao travado, para nao enviar duas vezes
 async function comBotao(botao, alvo, acao) {
@@ -102,15 +115,29 @@ export async function desenhar(rota) {
     }
     if (!ainda()) return;
     if (rota === 'registrar') return telaRegistrar();
-    if (rota === 'galera') return telaGalera();
-    if (!lista || lista.some((q) => q.pendente)) {
-      const antes = lista;
-      if (antes && rota === 'ondas') telaOndas(); // mostra o que ja tem enquanto busca
-      lista = await (busca ?? Conta.quedas(eu.id)).catch((erro) => { if (antes) return antes; throw erro; });
-      if (lista !== antes) arrumarFotos();
-      if (!ainda()) return;
+    if (rota === 'galera') {
+      // a tela aparece por tras da pergunta
+      const tela = G.telaGalera(ajudas(), ainda);
+      tela.catch(() => {});
+      if (!eu.galera_em && await abrirGalera()) {
+        await tela.catch(() => {});
+        return ainda() ? await G.telaGalera(ajudas(), ainda) : undefined;
+      }
+      return await tela;
     }
-    if (rota === 'ondas') telaOndas(); else telaPerfil();
+    if (rota === 'rever') return await G.telaRever(ajudas(), ainda);
+    const mostrar = () => (rota === 'ondas' ? telaOndas() : telaPerfil());
+    // com queda na fila ou na galera, o servidor pode ter novidade (enviada, denunciada): mostra o que ja tem e confere
+    if (lista && !lista.some((q) => q.pendente || q.quem_ve === 'galera')) return mostrar();
+    const antes = lista;
+    const retrato = JSON.stringify(antes);
+    if (antes) mostrar();
+    const nova = await (busca ?? Conta.quedas(eu.id)).catch((erro) => { if (antes) return antes; throw erro; });
+    // se a pessoa mudou algo enquanto isso, vale o que ela fez
+    if (antes && (lista !== antes || JSON.stringify(lista) !== retrato || JSON.stringify(nova) === retrato)) return;
+    lista = nova;
+    arrumarFotos();
+    if (ainda()) mostrar();
   } catch (erro) {
     if (!ainda()) return;
     ctx.tela.innerHTML = `${ctx.topo('<header><h1>Seu diário</h1></header>' + lema('Mar sem sinal'))}<section><p>${explicar(erro)}</p><button class="botao">Tentar de novo</button></section>`;
@@ -291,6 +318,14 @@ function telaRegistrar() {
     const inicio = Q.instante(queda.dia, hora);
     if (inicio > Date.now()) return avisar(fim, 'Esse horário ainda não chegou. Confira o dia e a hora.');
     if (queda.foto && queda.quem_ve === 'galera' && !queda.foto_autorizada) return avisar(fim, 'Para mostrar a foto à galera, confirme que quem aparece nela concordou.');
+    // sem sinal, a pergunta fica para quando a pessoa abrir a Galera
+    if (queda.quem_ve === 'galera' && !eu.galera_em) {
+      const salvar = form.querySelector('.fim .botao');
+      salvar.disabled = true;
+      await abrirGalera().catch(console.error);
+      salvar.disabled = false;
+    }
+    if (!queda || !form.isConnected) return;
     const h = previsaoDaQueda();
     const registro = {
       praia: queda.praia, inicio: inicio.toISOString(), minutos: queda.minutos, como: queda.como, ondas: queda.ondas,
@@ -340,7 +375,7 @@ function linhaQueda(q) {
   if (q.ondas != null) partes.push(Q.plural(q.ondas, 'onda', 'ondas'));
   if (q.previsao) partes.push(C.nomeAltura(q.previsao.tamanho));
   return `<button class="queda" data-queda="${q.id}"><span class="pessoa ${q.como}">${Number(d.slice(8, 10))}/${Number(d.slice(5, 7))}</span>
-    <span class="meio"><span class="nome">${nomePraia(q.praia)}</span><small>${partes.join(' · ')}</small><small>${Q.COMO[q.como]} · ${q.pendente ? 'Esperando sinal' : QUEM[q.quem_ve ?? 'eu']}</small></span>${q.foto ? `<img class="mini-foto" data-foto="${q.foto}" data-mini alt="">` : ''}</button>`;
+    <span class="meio"><span class="nome">${nomePraia(q.praia)}</span><small>${partes.join(' · ')}</small><small>${Q.COMO[q.como]} · ${q.pendente ? 'Esperando sinal' : revisaoDe(q) === 'aberta' ? 'Em revisão' : QUEM[q.quem_ve ?? 'eu']}</small></span>${q.foto ? `<img class="mini-foto" data-foto="${q.foto}" data-mini alt="">` : ''}</button>`;
 }
 
 function telaOndas() {
@@ -372,12 +407,13 @@ function detalhar(q) {
   const rota = location.hash;
   const redesenhar = () => { if (location.hash === rota) { if (rota === '#/perfil') telaPerfil(); else telaOndas(); } };
   abrirPopup(nomePraia(q.praia), `<p>${d.slice(8, 10)}/${d.slice(5, 7)}, entrou às ${d.slice(11)}</p>
+    ${REVISAO[revisaoDe(q)] ?? ''}
     ${q.pendente ? `<p class="aviso">Esperando sinal. ${q.foto ? 'A foto aparece' : 'A foto pode ser colocada'} depois que a queda for enviada.</p>` : `<div class="da-foto">${q.foto
       ? `<img class="foto" data-foto="${q.foto}" alt="Foto da queda"><p class="acoes"><button class="link" data-por-foto>Trocar</button><button class="link" data-sem-foto>Apagar foto</button></p>`
       : '<button class="botao" data-por-foto>Colocar foto</button>'}</div>`}
     <dl class="detalhes">${bloco('Como foi', Q.COMO[q.como])}${bloco('Na água', Q.duracao(q.minutos))}${q.ondas == null ? '' : bloco('Ondas', q.ondas)}
     ${p ? bloco('Tamanho previsto', `${br(p.tamanho)} m`, q.tamanho_visto ? `Você viu: ${q.tamanho_visto}` : '') + bloco('Vento', `${p.tipo}, ${Math.round(p.vento)} km/h`) : ''}${p?.mare != null ? bloco('Maré', `${br(p.mare)} m`, p.tendencia) : ''}</dl>
-    ${q.comentario ? `<p class="comentario">${Q.seguro(q.comentario)}</p>` : ''}${q.pendente ? '' : `<h3>Quem vê?</h3><div class="de-quem">${blocoQuem(q.quem_ve, q.foto, q.foto_autorizada)}</div>`}<p><button class="link" data-apagar>Apagar esta queda</button></p>`);
+    ${q.comentario ? `<p class="comentario">${Q.seguro(q.comentario)}</p>` : ''}${q.pendente || revisaoDe(q) ? '' : `<h3>Quem vê?</h3><div class="de-quem">${blocoQuem(q.quem_ve, q.foto, q.foto_autorizada)}</div>`}<p><button class="link" data-apagar>Apagar esta queda</button></p>`);
   const popup = document.querySelector('#popup');
   if (!q.pendente) ligarDetalhe(q, popup, redesenhar);
   const b = popup.querySelector('[data-apagar]');
@@ -400,7 +436,7 @@ function ligarDetalhe(q, popup, redesenhar) {
   const deQuem = popup.querySelector('.de-quem');
   mostrarImagens(daFoto);
   const mudar = async (m) => { await Conta.mudarQueda(q.id, m); for (const x of [q, lista?.find((l) => l.id === q.id)]) if (x) Object.assign(x, m); arrumarFotos(); redesenhar(); };
-  const reabrir = (aviso) => { if (!popup.open || !daFoto.isConnected) return; detalhar(q); if (aviso) avisar(popup.querySelector('.de-quem'), aviso); };
+  const reabrir = (aviso) => { if (!popup.open || !daFoto.isConnected) return; detalhar(q); const onde = popup.querySelector('.de-quem'); if (aviso && onde) avisar(onde, aviso); };
   const porFoto = (arquivo) => comBotao(daFoto.querySelector('[data-por-foto]'), daFoto, async () => {
     avisar(daFoto, 'Enviando a foto…');
     const pronta = await preparar(arquivo).catch((erro) => { console.error(erro); return null; });
@@ -425,6 +461,7 @@ function ligarDetalhe(q, popup, redesenhar) {
       reabrir();
     });
   };
+  if (!deQuem) return; // em revisao ou retirada: nao da para mudar
   const mostrarQuem = (quem) => { deQuem.innerHTML = blocoQuem(quem, q.foto, q.foto_autorizada); };
   deQuem.onclick = (e) => {
     const b = e.target.closest('[data-valor]');
@@ -432,18 +469,12 @@ function ligarDetalhe(q, popup, redesenhar) {
     const quem = b.dataset.valor;
     // com foto, so vai para a galera depois da confirmacao
     if (quem === 'galera' && q.foto && !q.foto_autorizada) { mostrarQuem('galera'); return avisar(deQuem, 'Marque a confirmação acima para valer.'); }
-    comBotao(b, deQuem, async () => { await mudar({ quem_ve: quem, foto_autorizada: quem === 'galera' && Boolean(q.foto) }); mostrarQuem(quem); });
+    comBotao(b, deQuem, async () => { if (quem === 'galera' && !await abrirGalera()) return; await mudar({ quem_ve: quem, foto_autorizada: quem === 'galera' && Boolean(q.foto) }); mostrarQuem(quem); });
   };
   deQuem.onchange = (e) => {
     const c = e.target;
-    comBotao(c, deQuem, async () => { await mudar({ quem_ve: c.checked ? 'galera' : 'eu', foto_autorizada: c.checked }); mostrarQuem(q.quem_ve); });
+    comBotao(c, deQuem, async () => { if (c.checked && !await abrirGalera()) { c.checked = false; return; } await mudar({ quem_ve: c.checked ? 'galera' : 'eu', foto_autorizada: c.checked }); mostrarQuem(q.quem_ve); });
   };
-}
-
-// ---------- galera (etapa D) ----------
-function telaGalera() {
-  ctx.tela.innerHTML = `${ctx.topo('<header><h1>Galera</h1></header>' + lema('Vem aí'))}
-    <section><p>Em breve, as quedas que a galera quiser mostrar vão aparecer aqui. Por enquanto, tudo o que você registra é só seu.</p></section>`;
 }
 
 // ---------- perfil ----------
@@ -487,6 +518,7 @@ function telaPerfil() {
   const mais = ctx.tela.querySelector('[data-mais]');
   if (mais) mais.onclick = () => { quantasFotos += 24; telaPerfil(); };
   mostrarImagens(ctx.tela);
+  avisarRevisao();
   ctx.tela.querySelectorAll('[data-mes]').forEach((b) => { b.onclick = () => { mesPerfil = b.dataset.mes; telaPerfil(); }; });
   ctx.tela.querySelectorAll('[data-ano]').forEach((b) => {
     b.onclick = () => {
@@ -499,6 +531,13 @@ function telaPerfil() {
   const acoes = { editar, baixar, apagar, sair: async () => { await Conta.sair(); lembrar(null); queda = null; desenhar('perfil'); } };
   const secao = ctx.tela.querySelector('.conta').parentElement;
   ctx.tela.querySelectorAll('[data-acao]').forEach((b) => { b.onclick = () => comBotao(b, secao, async () => acoes[b.dataset.acao]()); });
+}
+
+// para quem revisa: quantas denuncias esperam
+async function avisarRevisao() {
+  const secao = ctx.tela.querySelector('section');
+  const n = await Conta.quantasRever().catch(() => null);
+  if (n && secao?.isConnected) secao.insertAdjacentHTML('beforebegin', `<section class="revisar"><div class="revisao"><b>${Q.plural(n, 'queda denunciada', 'quedas denunciadas')}</b><small>Só você vê este aviso.</small></div><a class="botao" href="#/rever">Rever agora</a></section>`);
 }
 
 function fotoDoPerfil() {
@@ -583,7 +622,7 @@ async function baixar() {
 }
 
 function apagar() {
-  abrirPopup('Apagar tudo?', '<p>Sua conta, seu perfil, suas quedas, suas fotos e seu convite serão apagados de vez, na hora. Não dá para desfazer, e para voltar você vai precisar de um novo convite.</p><button class="botao">Apagar tudo</button>');
+  abrirPopup('Apagar tudo?', '<p>Sua conta, seu perfil, suas quedas, suas fotos, seus shakas e seu convite serão apagados de vez, na hora. Não dá para desfazer, e para voltar você vai precisar de um novo convite.</p><button class="botao">Apagar tudo</button>');
   const popup = document.querySelector('#popup');
   const b = popup.querySelector('.botao');
   b.onclick = () => comBotao(b, popup.querySelector('.folha'), async () => {
@@ -599,7 +638,9 @@ export function telaPrivacidade() {
   ctx.tela.innerHTML = `${ctx.topo('<header><a href="#/perfil" class="voltar">‹ Voltar</a><h1>Privacidade</h1></header>')}
     <section><h2>O que guardamos</h2><p>O Nosso Pico guarda seu e-mail (na conta e na lista de convites), nome e foto da conta Google, o apelido e o nível que você escolhe, a confirmação de que tem 18 anos ou mais e o que você registra: praia, dia, horário, tempo na água, ondas, avaliação, comentário e as fotos que você colocar. Não pegamos a sua localização, e o app retira a localização gravada na foto antes de enviar.</p>
       <h2>Suas fotos</h2><p>Ficam numa área fechada, que só abre com a sua conta. As miniaturas também ficam guardadas no seu celular, para abrir mais rápido, e são apagadas quando você sai da conta pelo app. Coloque fotos suas ou de quem concordou. Apagar a foto, a queda ou a conta apaga também os arquivos.</p>
-      <h2>Para quê</h2><p>Para você entrar na sua conta e acompanhar o seu surf. Não vendemos dados e não mostramos anúncios. Só você vê as suas quedas no app; quem administra o teste tem acesso técnico ao banco de dados e às fotos, para manter e dar suporte.</p>
+      <h2>Galera</h2><p>Toda queda começa em "Só eu" e só você vê. Se você escolher "Galera", as pessoas convidadas que têm conta veem seu apelido, o recorte da sua foto de perfil, a praia, o dia, os números, a foto e o comentário. Nunca veem o horário, o e-mail ou a sua localização. Você pode voltar para "Só eu" quando quiser.</p>
+      <p>Guardamos os shakas que você dá; só quem publicou vê quem deu. Guardamos também as denúncias que você faz. Quem publicou não fica sabendo quem denunciou, e quem revisa o app vê a queda denunciada. Se você apagar a conta, a denúncia pode continuar sem ligação com você, até a queda ser apagada.</p>
+      <h2>Para quê</h2><p>Para você entrar na sua conta e acompanhar o seu surf. Não vendemos dados e não mostramos anúncios. Quem administra o teste tem acesso técnico ao banco de dados e às fotos, para manter e dar suporte.</p>
       <h2>Ajuste da previsão</h2><p>Quando você diz se o tamanho estava menor, igual ou maior, enviamos essa resposta com a praia, o dia, a hora e um código aleatório do celular. Ela vai separada da sua conta, sem o seu nome, e continua valendo se você apagar a conta.</p>
       <h2>Onde fica</h2><p>No Supabase, que guarda a conta e o diário. O Google participa da entrada na conta e guarda a planilha de ajustes. Esses serviços podem tratar dados fora do Brasil.</p>
       <h2>Por quanto tempo</h2><p>Até você apagar. No perfil, você pode baixar ou apagar tudo na hora. Cópias de segurança dos serviços podem levar um tempo para sumir.</p>

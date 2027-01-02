@@ -78,18 +78,20 @@ export function abrirPopup(titulo, corpo) {
   d.showModal();
 }
 
-// pergunta de Sim ou Não por cima da tela; fechar de outro jeito vale como Não
-export function perguntar(texto) {
+// pergunta de Sim ou Não por cima da tela; fechar de outro jeito devolve null
+export function perguntar(texto, nota = '') {
   return new Promise((responder) => {
     const d = document.createElement('dialog');
     d.className = 'pergunta';
     d.setAttribute('aria-label', texto);
-    d.innerHTML = '<p></p><div class="botoes"><button class="botao claro" data-nao autofocus>Não</button><button class="botao" data-sim>Sim</button></div>';
+    d.innerHTML = '<p></p><small hidden></small><div class="botoes"><button class="botao claro" data-nao autofocus>Não</button><button class="botao" data-sim>Sim</button></div>';
     d.querySelector('p').textContent = texto;
-    let resposta = false;
-    const fechar = () => d.close();
-    d.onclick = (e) => { if (e.target.closest('[data-sim]')) resposta = true; if (e.target === d || e.target.closest('button')) d.close(); };
-    d.onclose = () => { removeEventListener('hashchange', fechar); d.remove(); responder(resposta); };
+    if (nota) Object.assign(d.querySelector('small'), { textContent: nota, hidden: false });
+    let resposta = null;
+    // nao espera o evento close, que o navegador pode atrasar
+    const fechar = () => { if (d.open) d.close(); removeEventListener('hashchange', fechar); d.remove(); responder(resposta); };
+    d.onclick = (e) => { const b = e.target.closest('button'); if (b) resposta = 'sim' in b.dataset; if (e.target === d || b) fechar(); };
+    d.onclose = fechar; // tecla Esc
     addEventListener('hashchange', fechar);
     document.body.append(d);
     d.showModal();
