@@ -78,6 +78,24 @@ export function abrirPopup(titulo, corpo) {
   d.showModal();
 }
 
+// pergunta de Sim ou Não por cima da tela; fechar de outro jeito vale como Não
+export function perguntar(texto) {
+  return new Promise((responder) => {
+    const d = document.createElement('dialog');
+    d.className = 'pergunta';
+    d.setAttribute('aria-label', texto);
+    d.innerHTML = '<p></p><div class="botoes"><button class="botao claro" data-nao autofocus>Não</button><button class="botao" data-sim>Sim</button></div>';
+    d.querySelector('p').textContent = texto;
+    let resposta = false;
+    const fechar = () => d.close();
+    d.onclick = (e) => { if (e.target.closest('[data-sim]')) resposta = true; if (e.target === d || e.target.closest('button')) d.close(); };
+    d.onclose = () => { removeEventListener('hashchange', fechar); d.remove(); responder(resposta); };
+    addEventListener('hashchange', fechar);
+    document.body.append(d);
+    d.showModal();
+  });
+}
+
 export const abrirExplicacao = (qual) => abrirPopup(...EXPLICACOES[qual]);
 
 export function abrirHora(h, classeNota) {

@@ -125,6 +125,11 @@ polyline { fill: none; stroke: var(--mar); stroke-width: 2.5; }
 /* pop-up que sobe como a mare */
 dialog { border: 0; padding: 0; width: min(560px, 100%); max-width: 100%; max-height: 85vh; margin: auto auto 0; background: var(--papel); color: var(--texto); border-radius: 30px 26px 0 0; border-top: 6px solid var(--mar); }
 dialog::backdrop { background: #042c3d99; }
+.pergunta { width: min(330px, calc(100% - 40px)); margin: auto; padding: 24px 20px 20px; border: 0; border-radius: 28px 22px 30px 20px; text-align: center; }
+.pergunta p { margin: 0 0 20px; font-family: var(--poster); font-size: 1.2rem; font-weight: 700; line-height: 1.35; }
+.pergunta .botoes { display: flex; gap: 12px; margin: 0; }
+.pergunta .botao { flex: 1; }
+.botao.claro { color: var(--texto); text-shadow: none; background: repeating-linear-gradient(177deg, #0000 0 7px, #8a623314 7px 8px, #0000 8px 15px), linear-gradient(#f3e0b8, #e3c992); box-shadow: 0 4px 0 #b89658, 0 8px 12px #5d3a1d2e; }
 dialog[open] { animation: subir .28s ease-out; }
 @keyframes subir { from { transform: translateY(60%); opacity: .3; } }
 .folha { padding: 14px 18px calc(env(safe-area-inset-bottom) + 22px); }

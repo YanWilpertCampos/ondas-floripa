@@ -5,8 +5,8 @@ import * as C from './calculos.js';
 import * as R from './relatos.js';
 import { PRAIAS } from './praias.js';
 import { CONTATO } from './config.js';
-import { abrirPopup } from './graficos.js';
-import { escolher, preparar, mostrarImagens } from './album.js';
+import { abrirPopup, perguntar } from './graficos.js';
+import { escolher, preparar, mostrarImagens, guardar, adiantar, manterSo, esquecerTudo } from './album.js';
 import { criarZip } from './zip.js';
 
 export const ROTAS = ['galera', 'registrar', 'ondas', 'perfil'];
@@ -40,9 +40,12 @@ const blocoQuem = (quem, temFoto, autorizada) => `${escolhas('quem_ve', Object.e
 
 let eu = null; // { id, nome, nivel, foto }
 // lembra quem entrou, para o diario abrir sem internet
-const lembrar = (p) => { eu = p; if (p) localStorage.setItem('conta-eu', JSON.stringify(p)); else { localStorage.removeItem('conta-eu'); lista = null; mesPerfil = null; } };
+const lembrar = (p) => { eu = p; if (p) localStorage.setItem('conta-eu', JSON.stringify(p)); else { localStorage.removeItem('conta-eu'); lista = null; mesPerfil = null; esquecerTudo(); } };
 const lembrado = () => { try { return JSON.parse(localStorage.getItem('conta-eu')); } catch { return null; } };
 let lista = null;
+// tira do celular as copias de fotos que nao existem mais na conta
+const arrumarFotos = () => { if (eu && lista) manterSo([eu.foto, ...lista.map((q) => q.foto)]); };
+const enviarFoto = async (pronta) => { const foto = await Conta.enviarFoto(eu.id, pronta); guardar(foto, pronta); return foto; };
 let mes = null;
 let diaMarcado = null;
 let periodo = 'tudo'; // abre com todos os totais: mes e ano zeram na virada
@@ -86,11 +89,15 @@ export async function desenhar(rota) {
       return eu;
     });
     if (!pessoa) { lembrar(null); const aviso = await Conta.avisoEntrada(); if (ainda()) telaEntrar(aviso); return; }
+    let busca = null;
     if (eu?.id !== pessoa.id) {
+      // perfil e quedas ao mesmo tempo, para a tela abrir antes
+      if (rota === 'ondas' || rota === 'perfil') { busca = Conta.quedas(pessoa.id); busca.catch(() => {}); }
       const p = await Conta.perfil();
       lista = null;
       if (!p) { if (ainda()) telaCriarPerfil(pessoa); return; }
       lembrar({ id: pessoa.id, ...p });
+      adiantar(eu.foto);
     }
     if (!ainda()) return;
     if (rota === 'registrar') return telaRegistrar();
@@ -98,7 +105,8 @@ export async function desenhar(rota) {
     if (!lista || lista.some((q) => q.pendente)) {
       const antes = lista;
       if (antes && rota === 'ondas') telaOndas(); // mostra o que ja tem enquanto busca
-      lista = await Conta.quedas(eu.id).catch((erro) => { if (antes) return antes; throw erro; });
+      lista = await (busca ?? Conta.quedas(eu.id)).catch((erro) => { if (antes) return antes; throw erro; });
+      if (lista !== antes) arrumarFotos();
       if (!ainda()) return;
     }
     if (rota === 'ondas') telaOndas(); else telaPerfil();
@@ -295,7 +303,7 @@ function telaRegistrar() {
       if (queda.foto) {
         avisar(fim, 'Enviando a foto…');
         // sem sinal, a queda vai sem a foto, que pode ser colocada depois
-        try { registro.foto = await Conta.enviarFoto(eu.id, queda.foto); } catch (erro) { console.error(erro); semFoto = true; registro.foto_autorizada = false; }
+        try { registro.foto = await enviarFoto(queda.foto); } catch (erro) { console.error(erro); semFoto = true; registro.foto_autorizada = false; }
       }
       const salva = await Conta.guardarQueda(registro, eu.id).catch(async (erro) => { await Conta.apagarFoto(eu.id, registro.foto); throw erro; });
       // ficou na fila do celular: a queda vai sozinha quando houver sinal, e a foto continua no servidor
@@ -372,11 +380,12 @@ function detalhar(q) {
   const popup = document.querySelector('#popup');
   if (!q.pendente) ligarDetalhe(q, popup, redesenhar);
   const b = popup.querySelector('[data-apagar]');
-  b.onclick = () => {
-    if (!b.dataset.certeza) { b.dataset.certeza = '1'; b.textContent = 'Toque de novo para apagar de vez'; return; }
+  b.onclick = async () => {
+    if (!await perguntar('Tem certeza que deseja apagar esta queda?')) return;
     comBotao(b, popup.querySelector('.folha'), async () => {
       await Conta.apagarQueda(q);
       lista = lista.filter((x) => x.id !== q.id);
+      arrumarFotos();
       diaMarcado = null;
       popup.close();
       redesenhar();
@@ -389,7 +398,7 @@ function ligarDetalhe(q, popup, redesenhar) {
   const daFoto = popup.querySelector('.da-foto');
   const deQuem = popup.querySelector('.de-quem');
   mostrarImagens(daFoto);
-  const mudar = async (m) => { await Conta.mudarQueda(q.id, m); for (const x of [q, lista?.find((l) => l.id === q.id)]) if (x) Object.assign(x, m); redesenhar(); };
+  const mudar = async (m) => { await Conta.mudarQueda(q.id, m); for (const x of [q, lista?.find((l) => l.id === q.id)]) if (x) Object.assign(x, m); arrumarFotos(); redesenhar(); };
   const reabrir = (aviso) => { if (!popup.open || !daFoto.isConnected) return; detalhar(q); if (aviso) avisar(popup.querySelector('.de-quem'), aviso); };
   const porFoto = (arquivo) => comBotao(daFoto.querySelector('[data-por-foto]'), daFoto, async () => {
     avisar(daFoto, 'Enviando a foto…');
@@ -397,17 +406,17 @@ function ligarDetalhe(q, popup, redesenhar) {
     if (!pronta) return avisar(daFoto, 'Não consegui abrir essa foto. Tente outra.');
     const antiga = q.foto;
     const eraGalera = q.quem_ve === 'galera';
-    const nova = await Conta.enviarFoto(eu.id, pronta);
+    const nova = await enviarFoto(pronta);
     // foto nova volta para "Só eu", porque a concordancia era da foto anterior
     try { await mudar({ foto: nova, quem_ve: 'eu', foto_autorizada: false }); } catch (erro) { await Conta.apagarFoto(eu.id, nova); throw erro; }
     await Conta.apagarFoto(eu.id, antiga);
     reabrir(eraGalera ? 'Com a foto nova, a queda voltou para "Só eu". Escolha de novo se quiser mostrar.' : '');
   });
-  daFoto.onclick = (e) => {
+  daFoto.onclick = async (e) => {
     const b = e.target.closest('button');
     if (!b) return;
     if ('porFoto' in b.dataset) return escolher(porFoto);
-    if (!b.dataset.certeza) { b.dataset.certeza = '1'; b.textContent = 'Toque de novo para apagar'; return; }
+    if (!await perguntar('Tem certeza que deseja apagar a foto?')) return;
     comBotao(b, daFoto, async () => {
       const antiga = q.foto;
       await mudar({ foto: null, foto_autorizada: false });
@@ -501,19 +510,26 @@ function fotoDoPerfil() {
     const antiga = eu.foto;
     try { await Conta.mudarPerfil(eu.id, { foto: nova }); } catch (erro) { await Conta.apagarFoto(eu.id, nova); throw erro; }
     lembrar({ ...eu, foto: nova });
-    await Conta.apagarFoto(eu.id, antiga);
     if (location.hash === '#/perfil') telaPerfil();
     if (popup.open && folha.isConnected) fotoDoPerfil();
+    arrumarFotos();
+    await Conta.apagarFoto(eu.id, antiga);
   };
   const por = folha.querySelector('[data-por-foto]');
   por.onclick = () => escolher((arquivo) => comBotao(por, folha, async () => {
     avisar(folha, 'Enviando a foto…');
     const pronta = await preparar(arquivo).catch((erro) => { console.error(erro); return null; });
     if (!pronta) return avisar(folha, 'Não consegui abrir essa foto. Tente outra.');
-    await trocar(await Conta.enviarFoto(eu.id, pronta));
+    // ja mostra a foto escolhida enquanto envia; se falhar, volta a anterior
+    const moldura = folha.querySelector('.pessoa');
+    const previa = document.createElement('span');
+    previa.className = 'pessoa enorme com-foto';
+    previa.append(Object.assign(new Image(), { src: URL.createObjectURL(pronta.mini), alt: '' }));
+    moldura.replaceWith(previa);
+    try { await trocar(await enviarFoto(pronta)); } catch (erro) { previa.replaceWith(moldura); throw erro; }
   }));
   const sem = folha.querySelector('[data-sem-foto]');
-  if (sem) sem.onclick = () => comBotao(sem, folha, () => trocar(null));
+  if (sem) sem.onclick = async () => { if (await perguntar('Tem certeza que deseja apagar a foto do perfil?')) comBotao(sem, folha, () => trocar(null)); };
 }
 
 function editar() {
@@ -575,7 +591,7 @@ function apagar() {
 export function telaPrivacidade() {
   ctx.tela.innerHTML = `${ctx.topo('<header><a href="#/perfil" class="voltar">‹ Voltar</a><h1>Privacidade</h1></header>')}
     <section><h2>O que guardamos</h2><p>O Nosso Pico guarda seu e-mail (na conta e na lista de convites), nome e foto da conta Google, o apelido e o nível que você escolhe, a confirmação de que tem 18 anos ou mais e o que você registra: praia, dia, horário, tempo na água, ondas, avaliação, comentário e as fotos que você colocar. Não pegamos a sua localização, e o app retira a localização gravada na foto antes de enviar.</p>
-      <h2>Suas fotos</h2><p>Ficam numa área fechada, que só abre com a sua conta. Coloque fotos suas ou de quem concordou. Apagar a foto, a queda ou a conta apaga também os arquivos.</p>
+      <h2>Suas fotos</h2><p>Ficam numa área fechada, que só abre com a sua conta. As miniaturas também ficam guardadas no seu celular, para abrir mais rápido, e são apagadas quando você sai da conta pelo app. Coloque fotos suas ou de quem concordou. Apagar a foto, a queda ou a conta apaga também os arquivos.</p>
       <h2>Para quê</h2><p>Para você entrar na sua conta e acompanhar o seu surf. Não vendemos dados e não mostramos anúncios. Só você vê as suas quedas no app; quem administra o teste tem acesso técnico ao banco de dados e às fotos, para manter e dar suporte.</p>
       <h2>Ajuste da previsão</h2><p>Quando você diz se o tamanho estava menor, igual ou maior, enviamos essa resposta com a praia, o dia, a hora e um código aleatório do celular. Ela vai separada da sua conta, sem o seu nome, e continua valendo se você apagar a conta.</p>
       <h2>Onde fica</h2><p>No Supabase, que guarda a conta e o diário. O Google participa da entrada na conta e guarda a planilha de ajustes. Esses serviços podem tratar dados fora do Brasil.</p>

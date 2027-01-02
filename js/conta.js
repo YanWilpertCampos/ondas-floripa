@@ -132,12 +132,13 @@ export async function apagarFoto(dono, foto) {
 export async function enviarFoto(dono, { grande, mini }) {
   const foto = `${dono}/${crypto.randomUUID()}`;
   const opcoes = { contentType: 'image/jpeg', cacheControl: '3600' };
-  try {
-    await pedir((c) => c.storage.from('fotos').upload(`${foto}.jpg`, grande, opcoes));
-    await pedir((c) => c.storage.from('fotos').upload(`${foto}-mini.jpg`, mini, opcoes));
-  } catch (erro) {
+  // as duas ao mesmo tempo; so desiste depois que ambas terminam, para nao sobrar arquivo
+  const envios = await Promise.allSettled([[`${foto}.jpg`, grande], [`${foto}-mini.jpg`, mini]]
+    .map(([nome, arquivo]) => pedir((c) => c.storage.from('fotos').upload(nome, arquivo, opcoes))));
+  const falha = envios.find((e) => e.status === 'rejected');
+  if (falha) {
     await apagarFoto(dono, foto);
-    throw erro;
+    throw falha.reason;
   }
   return foto;
 }
