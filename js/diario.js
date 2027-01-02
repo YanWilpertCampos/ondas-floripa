@@ -10,6 +10,7 @@ import { escolher, preparar, mostrarImagens, guardar, adiantar, manterSo, esquec
 import { criarZip } from './zip.js';
 import { enquadrar } from './enquadrar.js';
 import * as G from './galera.js';
+import { medalhao } from './medalhoes.js';
 
 export const ROTAS = ['galera', 'registrar', 'ondas', 'perfil', 'rever'];
 const NIVEIS = { iniciante: 'Iniciante', intermediario: 'Intermediário', avancado: 'Avançado' };
@@ -126,7 +127,7 @@ export async function desenhar(rota) {
       return await tela;
     }
     if (rota === 'rever') return await G.telaRever(ajudas(), ainda);
-    const mostrar = () => (rota === 'ondas' ? telaOndas() : telaPerfil());
+    const mostrar = () => { if (rota === 'ondas') { telaOndas(); contarRecorde(); } else telaPerfil(); };
     // com queda na fila ou na galera, o servidor pode ter novidade (enviada, denunciada): mostra o que ja tem e confere
     if (lista && !lista.some((q) => q.pendente || q.quem_ve === 'galera')) return mostrar();
     const antes = lista;
@@ -344,13 +345,17 @@ function telaRegistrar() {
       const salva = await Conta.guardarQueda(registro, eu.id).catch(async (erro) => { await Conta.apagarFoto(eu.id, registro.foto); throw erro; });
       // ficou na fila do celular: a queda vai sozinha quando houver sinal, e a foto continua no servidor
       if (h && registro.tamanho_visto) calibrar(h, registro.tamanho_visto);
-      queda = null; diaMarcado = null;
+      queda = null; diaMarcado = null; recemSalva = salva.id;
       lista = lista && [salva, ...lista].sort((a, b) => Date.parse(b.inicio) - Date.parse(a.inicio));
       mes = Q.localDe(registro.inicio).slice(0, 7);
       // trocar de tela fecha o aviso aberto: por isso ele so abre depois da troca
       const contar = (texto) => {
-        if (location.hash === '#/ondas') abrirPopup('Queda guardada', texto);
-        else addEventListener('hashchange', () => abrirPopup('Queda guardada', texto), { once: true });
+        const abrir = () => {
+          const popup = document.querySelector('#popup');
+          // o aviso de recorde pode ter aberto antes: ficam os dois
+          if (popup?.open) popup.querySelector('.folha-topo').insertAdjacentHTML('afterend', texto); else abrirPopup('Queda guardada', texto);
+        };
+        if (location.hash === '#/ondas') abrir(); else addEventListener('hashchange', abrir, { once: true });
       };
       if (salva.pendente) contar(`<p>Você está sem sinal. A queda ficou no celular e vai para o seu diário quando você abrir o app com internet.${semFoto ? ' A foto não foi: abra a queda no diário e coloque depois.' : ''}</p>`);
       else if (semFoto) contar('<p>A queda foi salva, mas a foto não foi enviada. Abra a queda no diário e tente colocar de novo.</p>');
@@ -366,6 +371,55 @@ function calibrar(h, visto) {
   const praia = PRAIAS.find((p) => p.id === queda.praia);
   R.guardarRelato({ praia: praia.id, dia: queda.dia, hora: h.t.slice(11, 16), estimativa: h.tamanho.toFixed(2), resposta: visto === 'igual' ? 'sim' : visto, base: String(praia.fator) });
   localStorage.setItem(chave, hoje());
+}
+
+// ---------- recordes ----------
+let recemSalva = null; // a queda que acabou de ser guardada, para conferir se bateu recorde
+const diaMes = (dia) => `${Number(dia.slice(8, 10))}/${Number(dia.slice(5, 7))}${dia.slice(0, 4) === hoje().slice(0, 4) ? '' : `/${dia.slice(2, 4)}`}`;
+const semanasDe = (n) => Q.plural(n, 'semana', 'semanas');
+const ondeFoi = (q) => `${nomePraia(q.praia)} · ${diaMes(Q.localDe(q.inicio).slice(0, 10))}`;
+const TEXTOS = {
+  longa: { nome: 'Queda mais longa', seu: 'Sua queda mais longa', valor: (r) => Q.duracao(r.valor), onde: (r) => ondeFoi(r.queda) },
+  ondas: { nome: 'Mais ondas', seu: 'Mais ondas numa queda', valor: (r) => r.valor, onde: (r) => ondeFoi(r.queda) },
+  mar: { nome: 'Maior mar', seu: 'Seu maior mar', valor: (r) => C.nomeAltura(r.valor), onde: (r) => `${ondeFoi(r.queda)} · ${br(r.valor)} m pela previsão` },
+  mes: { nome: 'Mês com mais quedas', seu: 'Seu mês com mais quedas', valor: (r) => r.valor, onde: (r) => nomeDoMes(r.mes) },
+  sequencia: { nome: 'Maior sequência', seu: 'Sua maior sequência', valor: (r) => semanasDe(r.valor), onde: (r) => (r.ate >= hoje() ? `Desde ${diaMes(r.de)}` : `De ${diaMes(r.de)} a ${diaMes(r.ate)}`) },
+  picos: { nome: 'Mais picos num mês', seu: 'Mais picos num mês', valor: (r) => r.valor, onde: (r) => nomeDoMes(r.mes) },
+};
+
+const blocoRecordes = (todos) => `<section><h2>Seus recordes</h2>${todos.map((r) => { const t = TEXTOS[r.id]; return `<button class="recorde" data-recorde="${r.id}">${medalhao(r.id)}<span class="meio"><span class="nome">${t.nome}</span><small>${t.onde(r)}</small></span><b>${t.valor(r)}</b></button>`; }).join('')}<small>Só você vê. Toque num recorde para ver de onde ele veio.</small></section>`;
+
+function abrirRecorde(r) {
+  if (r.queda) return detalhar(r.queda);
+  mes = r.mes ?? (r.ate < hoje() ? r.ate : hoje()).slice(0, 7);
+  diaMarcado = null;
+  location.hash = '#/ondas';
+}
+
+function contarRecorde() {
+  const id = recemSalva;
+  recemSalva = null;
+  const batidos = id ? Q.recordesBatidos(lista, id, hoje()) : [];
+  if (!batidos.length) return;
+  const um = batidos.length === 1;
+  const linhas = batidos.map(({ novo, antes }) => {
+    const t = TEXTOS[novo.id];
+    const texto = `<span class="feito">${t.seu}: ${t.valor(novo)}</span><small>Antes: ${t.valor(antes)} · ${t.onde(antes)}</small>`;
+    return um ? `<div class="centro">${medalhao(novo.id, 'grande')}${texto}</div>` : `<div class="linha novo-recorde">${medalhao(novo.id)}<div>${texto}</div></div>`;
+  }).join('');
+  const popup = document.querySelector('#popup');
+  // ja ha um aviso aberto (sem sinal, por exemplo): o recorde entra junto
+  if (popup?.open) popup.querySelector('.folha').insertAdjacentHTML('beforeend', `<h3>${um ? 'Novo recorde!' : 'Novos recordes!'}</h3>${linhas}`);
+  else abrirPopup(um ? 'Novo recorde!' : 'Novos recordes!', `${linhas}<button class="botao" data-fechar style="margin-top:20px">Boa!</button>`);
+}
+
+// semanas seguidas surfando, no alto do diario. Sem cobranca quando a sequencia acaba
+function blocoSequencia() {
+  if (!lista.length) return '';
+  const { atual, maior, ultimas } = Q.sequencia(lista, hoje());
+  const titulo = atual > 1 ? `${semanasDe(atual)} seguidas surfando` : 'Suas últimas semanas';
+  const nota = atual > 1 && atual === maior.semanas ? 'É a sua maior sequência até agora.' : maior.semanas > 1 ? `Sua maior sequência: ${semanasDe(maior.semanas)}.` : '';
+  return `<section><span class="feito">${titulo}</span><div class="semanas">${ultimas.map((s) => `<div class="${s.surfou ? 'sim' : ''}"><span>${s.surfou ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 14q5-6 10 0t10 0"/></svg>' : ''}</span><i aria-label="Semana de ${diaMes(s.dia)}: ${s.surfou ? 'surfou' : 'sem queda'}">${Number(s.dia.slice(8))}/${Number(s.dia.slice(5, 7))}</i></div>`).join('')}</div><small>${nota} Uma queda na semana já conta.</small></section>`;
 }
 
 // ---------- minhas ondas ----------
@@ -387,7 +441,7 @@ function telaOndas() {
   const mostradas = diaMarcado ? doMes.filter((q) => Number(Q.localDe(q.inicio).slice(8, 10)) === diaMarcado) : doMes;
   const nomeMes = Q.MESES[Number(mes.slice(5)) - 1];
   ctx.tela.innerHTML = `${ctx.topo('<header><h1>Minhas ondas</h1></header>' + abas(meses.map((m) => [m, Q.MESES[Number(m.slice(5)) - 1]]), mes))}
-    <section><div class="mes">${['D', 'S', 'T', 'Q', 'Q', 'S', 'S'].map((d) => `<i>${d}</i>`).join('')}${Q.calendario(mes).map((d) => {
+    ${blocoSequencia()}<section><div class="mes">${['D', 'S', 'T', 'Q', 'Q', 'S', 'S'].map((d) => `<i>${d}</i>`).join('')}${Q.calendario(mes).map((d) => {
       if (!d) return '<span></span>';
       const classe = `${d === diaMarcado ? 'marcado ' : ''}${mes === hoje().slice(0, 7) && d === Number(hoje().slice(8)) ? 'hoje' : ''}`;
       return surfados.has(d) ? `<button class="surf ${classe}" data-marca="${d}" aria-label="Dia ${d}, surfou">${d}</button>` : `<span class="${classe}">${d}</span>`;
@@ -504,16 +558,19 @@ function telaPerfil() {
   const comFoto = quedas.filter((q) => q.foto);
   const vazio = escolhendo ? `Nenhuma queda em ${nomeDoMes(mesPerfil).toLowerCase()}.` : `Nenhuma queda ${periodo === 'mes' ? 'neste mês' : 'neste ano'} ainda. Toque em Tudo para ver as anteriores.`;
   const favorito = Q.resumo(lista).picos[0];
+  const todos = periodo === 'tudo' ? Q.recordes(lista, hoje()) : []; // os recordes sao de sempre
   ctx.tela.innerHTML = `${ctx.topo('<header><h1>Meu perfil</h1></header>' + abas([['mes', 'Este mês'], ['ano', 'Este ano'], ['tudo', 'Tudo'], ['escolher', 'Por mês']], periodo))}
     <section><div class="linha"><button class="sem-borda" data-rosto aria-label="Sua foto de perfil">${rosto('grande')}</button><div><span class="nome">${Q.seguro(eu.nome)}</span><small>${NIVEIS[eu.nivel]}</small>${favorito ? `<small>Pico favorito: ${nomePraia(favorito[0])}</small>` : ''}</div></div>
       ${escolhendo ? `<p class="periodo">${nomeDoMes(mesPerfil)}</p>` : ''}<div class="numeros"><div><b>${r.quedas}</b><small>${r.quedas === 1 ? 'Queda' : 'Quedas'}</small></div><div><b>${Q.duracao(r.minutos)}</b><small>Na água</small></div><div><b>${r.ondas}</b><small>${r.ondas === 1 ? 'Onda' : 'Ondas'}</small></div><div><b>${r.picos.length}</b><small>${r.picos.length === 1 ? 'Pico' : 'Picos'}</small></div></div>${lista.length && !r.quedas ? `<small class="centro">${vazio}</small>` : ''}</section>
     ${escolhendo ? blocoMeses() : ''}
+    ${todos.length ? blocoRecordes(todos) : ''}
     ${r.picos.length ? `<section><h2>Onde você mais surfou</h2>${r.picos.slice(0, 6).map(([p, n]) => `<div class="pico"><span>${nomePraia(p)}</span><u style="width:${(n / r.picos[0][1]) * 100}%"></u><b>${n}</b></div>`).join('')}</section>` : ''}
     ${comFoto.length ? `<section><h2>Suas fotos</h2><div class="album">${comFoto.slice(0, quantasFotos).map((q) => `<button data-queda="${q.id}" aria-label="${nomePraia(q.praia)}"><img data-foto="${q.foto}" data-mini alt=""><span>${q.quem_ve === 'galera' ? GENTE : CADEADO}</span></button>`).join('')}</div>
       ${comFoto.length > quantasFotos ? '<p class="centro"><button class="link" data-mais>Ver mais fotos</button></p>' : ''}<small>O cadeado marca as que só você vê. Toque na foto para abrir a queda.</small></section>` : ''}
     <section><h2>Sua conta</h2><ul class="conta"><li><button class="link" data-acao="editar">Editar perfil</button></li><li><button class="link" data-acao="baixar">Baixar meus dados</button></li><li><a href="#/privacidade">Política de privacidade</a></li><li><button class="link" data-acao="sair">Sair da conta</button></li><li><button class="link" data-acao="apagar">Apagar minha conta e tudo que é meu</button></li></ul></section>`;
   ctx.tela.querySelectorAll('[data-aba]').forEach((b) => { b.onclick = () => { periodo = b.dataset.aba; telaPerfil(); }; });
   ctx.tela.querySelectorAll('[data-queda]').forEach((b) => { b.onclick = () => detalhar(lista.find((q) => q.id === b.dataset.queda)); });
+  ctx.tela.querySelectorAll('[data-recorde]').forEach((b) => { b.onclick = () => abrirRecorde(todos.find((r) => r.id === b.dataset.recorde)); });
   ctx.tela.querySelector('[data-rosto]').onclick = fotoDoPerfil;
   const mais = ctx.tela.querySelector('[data-mais]');
   if (mais) mais.onclick = () => { quantasFotos += 24; telaPerfil(); };

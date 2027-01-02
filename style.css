@@ -267,6 +267,20 @@ button.shaka { cursor: pointer; }
 .decidir { margin: 16px 0 14px; }
 .pergunta small { display: block; margin: -8px 0 18px; }
 .pergunta small[hidden] { display: none; }
+/* recordes e sequencia */
+.medalhao { flex: none; width: 56px; height: 56px; filter: drop-shadow(0 2px 3px #6a4a1c55); }
+.medalhao.grande { display: block; width: 128px; height: 128px; margin: 4px auto 10px; }
+.recorde { display: flex; align-items: center; gap: 12px; width: 100%; padding: 7px 0; border: 0; border-bottom: 1px dashed #c7a66b88; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.recorde:last-of-type { border: 0; margin-bottom: 4px; }
+.recorde .nome { font-size: 1rem; }
+.recorde b { max-width: 122px; font: 700 1.1rem/1.2 var(--poster); color: var(--mar-fundo); text-align: right; }
+.feito { display: block; font: 700 1.2rem/1.25 var(--poster); color: var(--mar-fundo); }
+.novo-recorde { padding: 7px 0; } .novo-recorde .feito { font-size: 1.05rem; }
+.semanas { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; margin: 12px 0 10px; text-align: center; }
+.semanas span { display: grid; place-items: center; height: 36px; margin-bottom: 3px; border: 2px dashed #c7a66b; border-radius: 47% 53% 44% 56% / 55% 46% 54% 45%; }
+.semanas .sim span { background: var(--mar); border-color: var(--mar); }
+.semanas svg { width: 22px; fill: none; stroke: #fff; stroke-width: 2.6; stroke-linecap: round; }
+.semanas i { font-style: normal; font-size: .66rem; color: var(--suave); }
 .sem-borda { flex: none; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
 .pessoa.enorme { width: 150px; height: 143px; margin: 0 auto 16px; font-size: 2.6rem; }
 .com-foto { overflow: hidden; }
