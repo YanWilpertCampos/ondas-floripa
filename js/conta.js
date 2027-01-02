@@ -99,6 +99,12 @@ export async function sair() {
 }
 
 export const perfil = () => pedir((c) => c.from('perfis').select('nome, nivel').maybeSingle());
+// tudo o que guardamos da conta, para "Baixar meus dados"
+export async function meusDados() {
+  const pessoa = await usuario();
+  const p = await pedir((c) => c.from('perfis').select('nome, nivel, maior_de_18, aceitou_politica_em, criado_em').maybeSingle());
+  return { conta: { email: pessoa?.email, criada_em: pessoa?.created_at, dados_do_google: pessoa?.user_metadata }, perfil: p };
+}
 export const criarPerfil = (p) => pedir((c) => c.from('perfis').insert({ ...p, maior_de_18: true }));
 export const mudarPerfil = (id, p) => pedir((c) => c.from('perfis').update(p).eq('id', id));
 

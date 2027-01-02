@@ -388,7 +388,7 @@ function editar() {
 }
 
 async function baixar() {
-  const dados = JSON.stringify({ perfil: { nome: eu.nome, nivel: eu.nivel }, quedas: lista }, null, 2);
+  const dados = JSON.stringify({ ...await Conta.meusDados(), quedas: lista }, null, 2);
   const arquivo = new File([dados], 'minhas-ondas.json', { type: 'application/json' });
   if (navigator.canShare?.({ files: [arquivo] }) && matchMedia('(pointer: coarse)').matches) {
     return navigator.share({ files: [arquivo] }).catch((e) => { if (e.name !== 'AbortError') throw e; });
@@ -399,7 +399,7 @@ async function baixar() {
 }
 
 function apagar() {
-  abrirPopup('Apagar tudo?', '<p>Seu perfil e todas as suas quedas serão apagados de vez. Não dá para desfazer.</p><button class="botao">Apagar tudo</button>');
+  abrirPopup('Apagar tudo?', '<p>Sua conta, seu perfil, suas quedas e seu convite serão apagados de vez, na hora. Não dá para desfazer, e para voltar você vai precisar de um novo convite.</p><button class="botao">Apagar tudo</button>');
   const popup = document.querySelector('#popup');
   const b = popup.querySelector('.botao');
   b.onclick = () => comBotao(b, popup.querySelector('.folha'), async () => {
@@ -413,7 +413,7 @@ function apagar() {
 // ---------- privacidade ----------
 export function telaPrivacidade() {
   ctx.tela.innerHTML = `${ctx.topo('<header><a href="#/perfil" class="voltar">‹ Voltar</a><h1>Privacidade</h1></header>')}
-    <section><h2>O que guardamos</h2><p>O Nosso Pico guarda seu e-mail, nome e foto da conta Google, o apelido e o nível que você escolhe, a confirmação de que tem 18 anos ou mais e o que você registra: praia, dia, horário, tempo na água, ondas, avaliação e comentário. Não pegamos a sua localização.</p>
+    <section><h2>O que guardamos</h2><p>O Nosso Pico guarda seu e-mail (na conta e na lista de convites), nome e foto da conta Google, o apelido e o nível que você escolhe, a confirmação de que tem 18 anos ou mais e o que você registra: praia, dia, horário, tempo na água, ondas, avaliação e comentário. Não pegamos a sua localização.</p>
       <h2>Para quê</h2><p>Para você entrar na sua conta e acompanhar o seu surf. Não vendemos dados e não mostramos anúncios. Só você vê as suas quedas no app; quem administra o teste tem acesso técnico ao banco de dados, para manter e dar suporte.</p>
       <h2>Ajuste da previsão</h2><p>Quando você diz se o tamanho estava menor, igual ou maior, enviamos essa resposta com a praia, o dia, a hora e um código aleatório do celular. Ela vai separada da sua conta, sem o seu nome, e continua valendo se você apagar a conta.</p>
       <h2>Onde fica</h2><p>No Supabase, que guarda a conta e o diário. O Google participa da entrada na conta e guarda a planilha de ajustes. Esses serviços podem tratar dados fora do Brasil.</p>
