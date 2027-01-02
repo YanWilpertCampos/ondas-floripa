@@ -122,6 +122,9 @@ igual('quedas por mes', Q.porMes(surfs, 2027).map((m) => m.quedas).join(''), '20
 igual('melhor mes', Q.melhorMes(Q.porMes(surfs, 2027)).id, '2027-01');
 igual('empate vai para mais tempo', Q.melhorMes([{ id: 'a', quedas: 2, minutos: 60 }, { id: 'b', quedas: 2, minutos: 90 }]).id, 'b');
 igual('ano sem queda', Q.melhorMes(Q.porMes(surfs, 2025)), null);
+const { crc32, criarZip } = await import('./js/zip.js');
+igual('conferencia do zip', crc32(new TextEncoder().encode('123456789')), 0xcbf43926);
+igual('tamanho do zip', criarZip([{ nome: 'a.txt', bytes: new Uint8Array(3) }]).size, 30 + 5 + 3 + 46 + 5 + 22);
 igual('resumo', JSON.stringify(Q.resumo(surfs)), '{"quedas":3,"minutos":180,"ondas":7,"picos":[["mole",2],["barra",1]]}');
 igual('texto da pessoa nao vira codigo', Q.seguro('<img src=x onerror="1">').includes('<'), false);
 

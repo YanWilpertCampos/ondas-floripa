@@ -6,6 +6,8 @@ import * as R from './relatos.js';
 import { PRAIAS } from './praias.js';
 import { CONTATO } from './config.js';
 import { abrirPopup } from './graficos.js';
+import { escolher, preparar, mostrarImagens } from './album.js';
+import { criarZip } from './zip.js';
 
 export const ROTAS = ['galera', 'registrar', 'ondas', 'perfil'];
 const NIVEIS = { iniciante: 'Iniciante', intermediario: 'Intermediário', avancado: 'Avançado' };
@@ -26,7 +28,17 @@ const escolhas = (campo, itens, ativa) => `<div class="escolhas" role="group">${
 let ctx; // { tela, topo, horas(praia, dia) }, entregue pelo app.js
 export const iniciar = (c) => { ctx = c; };
 
-let eu = null; // { id, nome, nivel }
+const CADEADO = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
+const GENTE = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M3 20q0-7 6-7t6 7M16 5a3 3 0 0 1 0 6M17 14q4 1 4 6"/></svg>';
+const QUEM = { eu: `<span class="quem">${CADEADO}Só eu</span>`, galera: `<span class="quem">${GENTE}Galera</span>` };
+// temFoto: so pede a concordancia quando ha foto para mostrar
+const blocoQuem = (quem, temFoto, autorizada) => `${escolhas('quem_ve', Object.entries(QUEM), quem)}
+  ${quem === 'galera' ? `<small>A galera vai ver seu nome, sua foto de perfil, a praia, o dia, os números, a foto e o comentário. Nunca a sua localização.</small>
+    <small>A Galera ainda não abriu: até lá, só você vê. Quando abrir, o app pergunta antes de mostrar.</small>
+    ${temFoto ? `<label><input type="checkbox" name="foto_autorizada" ${autorizada ? 'checked' : ''}> Quem aparece na foto é maior de 18 e concordou</label>` : ''}`
+    : '<small>Toda queda começa em "Só eu". Você pode mudar depois.</small>'}`;
+
+let eu = null; // { id, nome, nivel, foto }
 // lembra quem entrou, para o diario abrir sem internet
 const lembrar = (p) => { eu = p; if (p) localStorage.setItem('conta-eu', JSON.stringify(p)); else { localStorage.removeItem('conta-eu'); lista = null; mesPerfil = null; } };
 const lembrado = () => { try { return JSON.parse(localStorage.getItem('conta-eu')); } catch { return null; } };
@@ -85,6 +97,7 @@ export async function desenhar(rota) {
     if (rota === 'galera') return telaGalera();
     if (!lista || lista.some((q) => q.pendente)) {
       const antes = lista;
+      if (antes && rota === 'ondas') telaOndas(); // mostra o que ja tem enquanto busca
       lista = await Conta.quedas(eu.id).catch((erro) => { if (antes) return antes; throw erro; });
       if (!ainda()) return;
     }
@@ -142,7 +155,7 @@ function telaCriarPerfil(pessoa) {
 // ---------- registrar ----------
 const lerEntrada = () => { try { return JSON.parse(localStorage.getItem('entrada')); } catch { return null; } };
 
-const novaQueda = () => ({ praia: ultimaPraia, dia: hoje(), hora: null, minutos: 60, como: null, ondas: null, tamanho_visto: null, comentario: '' });
+const novaQueda = () => ({ praia: ultimaPraia, dia: hoje(), hora: null, minutos: 60, como: null, ondas: null, tamanho_visto: null, comentario: '', foto: null, quem_ve: 'eu', foto_autorizada: false });
 
 // sem hora escolhida, a queda acabou de terminar
 function horaDaQueda() {
@@ -195,8 +208,10 @@ function telaRegistrar() {
     <section><h2>Como foi?</h2>${escolhas('como', [['ruim', iconeOnda(5) + 'Ruim'], ['ok', iconeOnda(10) + 'Ok'], ['bom', iconeOnda(15) + 'Bom'], ['epico', iconeOnda(20) + 'Épico']], queda.como)}</section>
     <section><h2>Ondas que pegou</h2><div class="contador"><button type="button" data-ondas="-1" aria-label="Menos uma onda">−</button><b id="ondas"></b><button type="button" data-ondas="1" aria-label="Mais uma onda">+</button></div><small class="centro">Opcional</small></section>
     <section class="auto"></section>
+    <section class="da-foto"></section>
+    <section class="de-quem"></section>
     <section><h2>Comentário</h2><textarea class="campo" name="comentario" rows="2" maxlength="280" placeholder="Conta como foi (opcional)" aria-label="Comentário">${Q.seguro(queda.comentario)}</textarea></section>
-    <div class="fim"><button class="botao">Salvar queda</button><small class="centro">Só você vê o que registra aqui.</small></div></form>`;
+    <div class="fim"><button class="botao">Salvar queda</button></div></form>`;
   const form = ctx.tela.querySelector('form');
   const mostrar = () => {
     form.querySelector('#tempo').textContent = Q.duracao(queda.minutos);
@@ -204,9 +219,31 @@ function telaRegistrar() {
     form.hora.value = horaDaQueda();
     atualizarPrevisao();
   };
+  const mostrarFoto = () => {
+    form.querySelector('.da-foto').innerHTML = `<h2>Foto</h2>${queda.foto
+      ? `<img class="foto" src="${queda.foto.url}" alt="Sua foto"><p class="acoes"><button type="button" class="link" data-por-foto>Trocar</button><button type="button" class="link" data-sem-foto>Apagar foto</button></p>`
+      : '<button type="button" class="botao" data-por-foto>Colocar foto</button><small class="centro" style="margin-top:12px">Opcional</small>'}`;
+    form.querySelector('.de-quem').innerHTML = `<h2>Quem vê?</h2>${blocoQuem(queda.quem_ve, queda.foto, queda.foto_autorizada)}`;
+  };
+  let preparando = null; // salvar espera a foto escolhida ficar pronta
+  const porFoto = (arquivo) => {
+    const secao = form.querySelector('.da-foto');
+    const desta = queda;
+    preparando = comBotao(secao.querySelector('[data-por-foto]'), secao, async () => {
+      avisar(secao, 'Preparando a foto…');
+      const foto = await preparar(arquivo).catch((erro) => { console.error(erro); return null; });
+      if (!foto) return avisar(secao, 'Não consegui abrir essa foto. Tente outra.');
+      if (!desta || queda !== desta) return;
+      queda.foto = { ...foto, url: URL.createObjectURL(foto.grande) };
+      queda.foto_autorizada = false;
+      mostrarFoto();
+    });
+  };
   mostrar();
+  mostrarFoto();
   form.onchange = (e) => {
     const { name, value } = e.target;
+    if (name === 'foto_autorizada') { queda.foto_autorizada = e.target.checked; return; }
     if (!name || !value && name !== 'comentario') return;
     queda[name] = value;
     if (name !== 'comentario') mostrar();
@@ -214,6 +251,9 @@ function telaRegistrar() {
   form.onclick = (e) => {
     const b = e.target.closest('button');
     if (!b) return;
+    if ('porFoto' in b.dataset) return escolher(porFoto);
+    if ('semFoto' in b.dataset) { queda.foto = null; queda.foto_autorizada = false; return mostrarFoto(); }
+    if (b.dataset.campo === 'quem_ve') { queda.quem_ve = b.dataset.valor; return mostrarFoto(); }
     if (b.dataset.campo) {
       const { campo, valor } = b.dataset;
       queda[campo] = queda[campo] === valor ? null : valor;
@@ -233,28 +273,44 @@ function telaRegistrar() {
       telaRegistrar();
     }
   };
-  form.onsubmit = (e) => {
+  form.onsubmit = async (e) => {
     e.preventDefault();
     const fim = form.querySelector('.fim');
+    if (preparando) { await preparando; preparando = null; if (!queda || !form.isConnected) return; }
     if (!queda.como) return avisar(fim, 'Falta dizer como foi o surf.');
     const hora = horaDaQueda();
     const inicio = Q.instante(queda.dia, hora);
     if (inicio > Date.now()) return avisar(fim, 'Esse horário ainda não chegou. Confira o dia e a hora.');
+    if (queda.foto && queda.quem_ve === 'galera' && !queda.foto_autorizada) return avisar(fim, 'Para mostrar a foto à galera, confirme que quem aparece nela concordou.');
     const h = previsaoDaQueda();
     const registro = {
       praia: queda.praia, inicio: inicio.toISOString(), minutos: queda.minutos, como: queda.como, ondas: queda.ondas,
       tamanho_visto: h ? queda.tamanho_visto : null,
       comentario: form.comentario.value.trim() || null,
+      foto: null, quem_ve: queda.quem_ve, foto_autorizada: Boolean(queda.foto && queda.quem_ve === 'galera'),
       previsao: h && { tamanho: Number(h.tamanho.toFixed(2)), altura: h.altura, periodo: h.periodo, swellDe: h.swellDe, vento: h.vento, ventoDe: h.ventoDe, tipo: h.tipo, mare: h.mare == null ? null : Number(h.mare.toFixed(2)), tendencia: h.tendencia },
     };
     comBotao(form.querySelector('.fim .botao'), fim, async () => {
-      const salva = await Conta.guardarQueda(registro, eu.id);
+      let semFoto = false;
+      if (queda.foto) {
+        avisar(fim, 'Enviando a foto…');
+        // sem sinal, a queda vai sem a foto, que pode ser colocada depois
+        try { registro.foto = await Conta.enviarFoto(eu.id, queda.foto); } catch (erro) { console.error(erro); semFoto = true; registro.foto_autorizada = false; }
+      }
+      const salva = await Conta.guardarQueda(registro, eu.id).catch(async (erro) => { await Conta.apagarFoto(eu.id, registro.foto); throw erro; });
+      // ficou na fila do celular: a queda vai sozinha quando houver sinal, e a foto continua no servidor
       if (h && registro.tamanho_visto) calibrar(h, registro.tamanho_visto);
       queda = null; diaMarcado = null;
       lista = lista && [salva, ...lista].sort((a, b) => Date.parse(b.inicio) - Date.parse(a.inicio));
       mes = Q.localDe(registro.inicio).slice(0, 7);
+      // trocar de tela fecha o aviso aberto: por isso ele so abre depois da troca
+      const contar = (texto) => {
+        if (location.hash === '#/ondas') abrirPopup('Queda guardada', texto);
+        else addEventListener('hashchange', () => abrirPopup('Queda guardada', texto), { once: true });
+      };
+      if (salva.pendente) contar(`<p>Você está sem sinal. A queda ficou no celular e vai para o seu diário quando você abrir o app com internet.${semFoto ? ' A foto não foi: abra a queda no diário e coloque depois.' : ''}</p>`);
+      else if (semFoto) contar('<p>A queda foi salva, mas a foto não foi enviada. Abra a queda no diário e tente colocar de novo.</p>');
       location.hash = '#/ondas';
-      if (salva.pendente) abrirPopup('Queda guardada', '<p>Você está sem sinal. A queda ficou no celular e vai para o seu diário quando você abrir o app com internet.</p>');
     });
   };
 }
@@ -275,7 +331,7 @@ function linhaQueda(q) {
   if (q.ondas != null) partes.push(Q.plural(q.ondas, 'onda', 'ondas'));
   if (q.previsao) partes.push(C.nomeAltura(q.previsao.tamanho));
   return `<button class="queda" data-queda="${q.id}"><span class="pessoa ${q.como}">${Number(d.slice(8, 10))}/${Number(d.slice(5, 7))}</span>
-    <span><span class="nome">${nomePraia(q.praia)}</span><small>${partes.join(' · ')}</small><small>${Q.COMO[q.como]}${q.pendente ? ' · Esperando sinal' : ''}</small></span></button>`;
+    <span class="meio"><span class="nome">${nomePraia(q.praia)}</span><small>${partes.join(' · ')}</small><small>${Q.COMO[q.como]} · ${q.pendente ? 'Esperando sinal' : QUEM[q.quem_ve ?? 'eu']}</small></span>${q.foto ? `<img class="mini-foto" data-foto="${q.foto}" data-mini alt="">` : ''}</button>`;
 }
 
 function telaOndas() {
@@ -297,17 +353,24 @@ function telaOndas() {
   ctx.tela.querySelectorAll('[data-aba]').forEach((b) => { b.onclick = () => { mes = b.dataset.aba; diaMarcado = null; telaOndas(); }; });
   ctx.tela.querySelectorAll('[data-marca]').forEach((b) => { b.onclick = () => { const d = Number(b.dataset.marca); diaMarcado = diaMarcado === d ? null : d; telaOndas(); }; });
   ctx.tela.querySelectorAll('[data-queda]').forEach((b) => { b.onclick = () => detalhar(lista.find((q) => q.id === b.dataset.queda)); });
+  mostrarImagens(ctx.tela);
 }
 
 function detalhar(q) {
   const d = Q.localDe(q.inicio);
   const p = q.previsao;
   const bloco = (nome, valor, extra = '') => `<div><dt>${nome}</dt><dd>${valor}<small>${extra}</small></dd></div>`;
+  const rota = location.hash;
+  const redesenhar = () => { if (location.hash === rota) { if (rota === '#/perfil') telaPerfil(); else telaOndas(); } };
   abrirPopup(nomePraia(q.praia), `<p>${d.slice(8, 10)}/${d.slice(5, 7)}, entrou às ${d.slice(11)}</p>
+    ${q.pendente ? `<p class="aviso">Esperando sinal. ${q.foto ? 'A foto aparece' : 'A foto pode ser colocada'} depois que a queda for enviada.</p>` : `<div class="da-foto">${q.foto
+      ? `<img class="foto" data-foto="${q.foto}" alt="Foto da queda"><p class="acoes"><button class="link" data-por-foto>Trocar</button><button class="link" data-sem-foto>Apagar foto</button></p>`
+      : '<button class="botao" data-por-foto>Colocar foto</button>'}</div>`}
     <dl class="detalhes">${bloco('Como foi', Q.COMO[q.como])}${bloco('Na água', Q.duracao(q.minutos))}${q.ondas == null ? '' : bloco('Ondas', q.ondas)}
     ${p ? bloco('Tamanho previsto', `${br(p.tamanho)} m`, q.tamanho_visto ? `Você viu: ${q.tamanho_visto}` : '') + bloco('Vento', `${p.tipo}, ${Math.round(p.vento)} km/h`) : ''}${p?.mare != null ? bloco('Maré', `${br(p.mare)} m`, p.tendencia) : ''}</dl>
-    ${q.comentario ? `<p class="comentario">${Q.seguro(q.comentario)}</p>` : ''}<p><button class="link" data-apagar>Apagar esta queda</button></p>`);
+    ${q.comentario ? `<p class="comentario">${Q.seguro(q.comentario)}</p>` : ''}${q.pendente ? '' : `<h3>Quem vê?</h3><div class="de-quem">${blocoQuem(q.quem_ve, q.foto, q.foto_autorizada)}</div>`}<p><button class="link" data-apagar>Apagar esta queda</button></p>`);
   const popup = document.querySelector('#popup');
+  if (!q.pendente) ligarDetalhe(q, popup, redesenhar);
   const b = popup.querySelector('[data-apagar]');
   b.onclick = () => {
     if (!b.dataset.certeza) { b.dataset.certeza = '1'; b.textContent = 'Toque de novo para apagar de vez'; return; }
@@ -316,8 +379,54 @@ function detalhar(q) {
       lista = lista.filter((x) => x.id !== q.id);
       diaMarcado = null;
       popup.close();
-      telaOndas();
+      redesenhar();
     });
+  };
+}
+
+// foto e "quem ve" da queda aberta
+function ligarDetalhe(q, popup, redesenhar) {
+  const daFoto = popup.querySelector('.da-foto');
+  const deQuem = popup.querySelector('.de-quem');
+  mostrarImagens(daFoto);
+  const mudar = async (m) => { await Conta.mudarQueda(q.id, m); for (const x of [q, lista?.find((l) => l.id === q.id)]) if (x) Object.assign(x, m); redesenhar(); };
+  const reabrir = (aviso) => { if (!popup.open || !daFoto.isConnected) return; detalhar(q); if (aviso) avisar(popup.querySelector('.de-quem'), aviso); };
+  const porFoto = (arquivo) => comBotao(daFoto.querySelector('[data-por-foto]'), daFoto, async () => {
+    avisar(daFoto, 'Enviando a foto…');
+    const pronta = await preparar(arquivo).catch((erro) => { console.error(erro); return null; });
+    if (!pronta) return avisar(daFoto, 'Não consegui abrir essa foto. Tente outra.');
+    const antiga = q.foto;
+    const eraGalera = q.quem_ve === 'galera';
+    const nova = await Conta.enviarFoto(eu.id, pronta);
+    // foto nova volta para "Só eu", porque a concordancia era da foto anterior
+    try { await mudar({ foto: nova, quem_ve: 'eu', foto_autorizada: false }); } catch (erro) { await Conta.apagarFoto(eu.id, nova); throw erro; }
+    await Conta.apagarFoto(eu.id, antiga);
+    reabrir(eraGalera ? 'Com a foto nova, a queda voltou para "Só eu". Escolha de novo se quiser mostrar.' : '');
+  });
+  daFoto.onclick = (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if ('porFoto' in b.dataset) return escolher(porFoto);
+    if (!b.dataset.certeza) { b.dataset.certeza = '1'; b.textContent = 'Toque de novo para apagar'; return; }
+    comBotao(b, daFoto, async () => {
+      const antiga = q.foto;
+      await mudar({ foto: null, foto_autorizada: false });
+      await Conta.apagarFoto(eu.id, antiga);
+      reabrir();
+    });
+  };
+  const mostrarQuem = (quem) => { deQuem.innerHTML = blocoQuem(quem, q.foto, q.foto_autorizada); };
+  deQuem.onclick = (e) => {
+    const b = e.target.closest('[data-valor]');
+    if (!b) return;
+    const quem = b.dataset.valor;
+    // com foto, so vai para a galera depois da confirmacao
+    if (quem === 'galera' && q.foto && !q.foto_autorizada) { mostrarQuem('galera'); return avisar(deQuem, 'Marque a confirmação acima para valer.'); }
+    comBotao(b, deQuem, async () => { await mudar({ quem_ve: quem, foto_autorizada: quem === 'galera' && Boolean(q.foto) }); mostrarQuem(quem); });
+  };
+  deQuem.onchange = (e) => {
+    const c = e.target;
+    comBotao(c, deQuem, async () => { await mudar({ quem_ve: c.checked ? 'galera' : 'eu', foto_autorizada: c.checked }); mostrarQuem(q.quem_ve); });
   };
 }
 
@@ -328,6 +437,8 @@ function telaGalera() {
 }
 
 // ---------- perfil ----------
+const rosto = (classe) => (eu.foto ? `<span class="pessoa ${classe} com-foto"><img data-foto="${eu.foto}" ${classe === 'grande' ? 'data-mini' : ''} alt=""></span>` : `<span class="pessoa ${classe}">${Q.seguro(eu.nome.slice(0, 2).toUpperCase())}</span>`);
+let quantasFotos = 12;
 const nomeDoMes = (m) => `${Q.MESES[Number(m.slice(5)) - 1]} de ${m.slice(0, 4)}`;
 
 function blocoMeses() {
@@ -347,16 +458,25 @@ function telaPerfil() {
   const escolhendo = periodo === 'escolher';
   // comeca no mes da ultima queda
   mesPerfil ??= Q.localDe(lista[0]?.inicio ?? Date.now()).slice(0, 7);
-  const r = Q.resumo(Q.doPeriodo(lista, escolhendo ? mesPerfil : periodo, hoje()));
+  const quedas = Q.doPeriodo(lista, escolhendo ? mesPerfil : periodo, hoje());
+  const r = Q.resumo(quedas);
+  const comFoto = quedas.filter((q) => q.foto);
   const vazio = escolhendo ? `Nenhuma queda em ${nomeDoMes(mesPerfil).toLowerCase()}.` : `Nenhuma queda ${periodo === 'mes' ? 'neste mês' : 'neste ano'} ainda. Toque em Tudo para ver as anteriores.`;
   const favorito = Q.resumo(lista).picos[0];
   ctx.tela.innerHTML = `${ctx.topo('<header><h1>Meu perfil</h1></header>' + abas([['mes', 'Este mês'], ['ano', 'Este ano'], ['tudo', 'Tudo'], ['escolher', 'Por mês']], periodo))}
-    <section><div class="linha"><span class="pessoa grande">${Q.seguro(eu.nome.slice(0, 2).toUpperCase())}</span><div><span class="nome">${Q.seguro(eu.nome)}</span><small>${NIVEIS[eu.nivel]}</small>${favorito ? `<small>Pico favorito: ${nomePraia(favorito[0])}</small>` : ''}</div></div>
+    <section><div class="linha"><button class="sem-borda" data-rosto aria-label="Sua foto de perfil">${rosto('grande')}</button><div><span class="nome">${Q.seguro(eu.nome)}</span><small>${NIVEIS[eu.nivel]}</small>${favorito ? `<small>Pico favorito: ${nomePraia(favorito[0])}</small>` : ''}</div></div>
       ${escolhendo ? `<p class="periodo">${nomeDoMes(mesPerfil)}</p>` : ''}<div class="numeros"><div><b>${r.quedas}</b><small>${r.quedas === 1 ? 'Queda' : 'Quedas'}</small></div><div><b>${Q.duracao(r.minutos)}</b><small>Na água</small></div><div><b>${r.ondas}</b><small>${r.ondas === 1 ? 'Onda' : 'Ondas'}</small></div><div><b>${r.picos.length}</b><small>${r.picos.length === 1 ? 'Pico' : 'Picos'}</small></div></div>${lista.length && !r.quedas ? `<small class="centro">${vazio}</small>` : ''}</section>
     ${escolhendo ? blocoMeses() : ''}
     ${r.picos.length ? `<section><h2>Onde você mais surfou</h2>${r.picos.slice(0, 6).map(([p, n]) => `<div class="pico"><span>${nomePraia(p)}</span><u style="width:${(n / r.picos[0][1]) * 100}%"></u><b>${n}</b></div>`).join('')}</section>` : ''}
+    ${comFoto.length ? `<section><h2>Suas fotos</h2><div class="album">${comFoto.slice(0, quantasFotos).map((q) => `<button data-queda="${q.id}" aria-label="${nomePraia(q.praia)}"><img data-foto="${q.foto}" data-mini alt=""><span>${q.quem_ve === 'galera' ? GENTE : CADEADO}</span></button>`).join('')}</div>
+      ${comFoto.length > quantasFotos ? '<p class="centro"><button class="link" data-mais>Ver mais fotos</button></p>' : ''}<small>O cadeado marca as que só você vê. Toque na foto para abrir a queda.</small></section>` : ''}
     <section><h2>Sua conta</h2><ul class="conta"><li><button class="link" data-acao="editar">Editar perfil</button></li><li><button class="link" data-acao="baixar">Baixar meus dados</button></li><li><a href="#/privacidade">Política de privacidade</a></li><li><button class="link" data-acao="sair">Sair da conta</button></li><li><button class="link" data-acao="apagar">Apagar minha conta e tudo que é meu</button></li></ul></section>`;
   ctx.tela.querySelectorAll('[data-aba]').forEach((b) => { b.onclick = () => { periodo = b.dataset.aba; telaPerfil(); }; });
+  ctx.tela.querySelectorAll('[data-queda]').forEach((b) => { b.onclick = () => detalhar(lista.find((q) => q.id === b.dataset.queda)); });
+  ctx.tela.querySelector('[data-rosto]').onclick = fotoDoPerfil;
+  const mais = ctx.tela.querySelector('[data-mais]');
+  if (mais) mais.onclick = () => { quantasFotos += 24; telaPerfil(); };
+  mostrarImagens(ctx.tela);
   ctx.tela.querySelectorAll('[data-mes]').forEach((b) => { b.onclick = () => { mesPerfil = b.dataset.mes; telaPerfil(); }; });
   ctx.tela.querySelectorAll('[data-ano]').forEach((b) => {
     b.onclick = () => {
@@ -369,6 +489,31 @@ function telaPerfil() {
   const acoes = { editar, baixar, apagar, sair: async () => { await Conta.sair(); lembrar(null); queda = null; desenhar('perfil'); } };
   const secao = ctx.tela.querySelector('.conta').parentElement;
   ctx.tela.querySelectorAll('[data-acao]').forEach((b) => { b.onclick = () => comBotao(b, secao, async () => acoes[b.dataset.acao]()); });
+}
+
+function fotoDoPerfil() {
+  abrirPopup('Sua foto', `<div class="centro">${rosto('enorme')}</div><button class="botao" data-por-foto>${eu.foto ? 'Trocar foto' : 'Colocar foto'}</button>
+    ${eu.foto ? '<p class="centro"><button class="link" data-sem-foto>Usar só as iniciais</button></p>' : ''}<small class="centro" style="margin-top:14px">A galera vai ver esta foto só nas quedas que você mostrar.</small>`);
+  const popup = document.querySelector('#popup');
+  const folha = popup.querySelector('.folha');
+  mostrarImagens(folha);
+  const trocar = async (nova) => {
+    const antiga = eu.foto;
+    try { await Conta.mudarPerfil(eu.id, { foto: nova }); } catch (erro) { await Conta.apagarFoto(eu.id, nova); throw erro; }
+    lembrar({ ...eu, foto: nova });
+    await Conta.apagarFoto(eu.id, antiga);
+    if (location.hash === '#/perfil') telaPerfil();
+    if (popup.open && folha.isConnected) fotoDoPerfil();
+  };
+  const por = folha.querySelector('[data-por-foto]');
+  por.onclick = () => escolher((arquivo) => comBotao(por, folha, async () => {
+    avisar(folha, 'Enviando a foto…');
+    const pronta = await preparar(arquivo).catch((erro) => { console.error(erro); return null; });
+    if (!pronta) return avisar(folha, 'Não consegui abrir essa foto. Tente outra.');
+    await trocar(await Conta.enviarFoto(eu.id, pronta));
+  }));
+  const sem = folha.querySelector('[data-sem-foto]');
+  if (sem) sem.onclick = () => comBotao(sem, folha, () => trocar(null));
 }
 
 function editar() {
@@ -387,19 +532,35 @@ function editar() {
   };
 }
 
+// junta os dados e as fotos num arquivo so; salvar fica num segundo toque, porque o iPhone exige
 async function baixar() {
-  const dados = JSON.stringify({ ...await Conta.meusDados(), quedas: lista }, null, 2);
-  const arquivo = new File([dados], 'minhas-ondas.json', { type: 'application/json' });
-  if (navigator.canShare?.({ files: [arquivo] }) && matchMedia('(pointer: coarse)').matches) {
-    return navigator.share({ files: [arquivo] }).catch((e) => { if (e.name !== 'AbortError') throw e; });
+  const secao = ctx.tela.querySelector('.conta').parentElement;
+  avisar(secao, 'Preparando o arquivo…');
+  const arquivos = [{ nome: 'minhas-ondas.json', bytes: new TextEncoder().encode(JSON.stringify({ ...await Conta.meusDados(), quedas: lista }, null, 2)) }];
+  if (eu.foto) arquivos.push({ nome: 'fotos/perfil.jpg', bytes: await Conta.baixarFoto(eu.foto) });
+  const comFoto = lista.filter((q) => q.foto);
+  for (const [i, q] of comFoto.entries()) {
+    avisar(secao, `Baixando as fotos: ${i + 1} de ${comFoto.length}…`);
+    arquivos.push({ nome: `fotos/${Q.localDe(q.inicio).slice(0, 10)}-${q.praia}-${q.id.slice(0, 6)}.jpg`, bytes: await Conta.baixarFoto(q.foto) });
   }
-  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(arquivo), download: arquivo.name });
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  const arquivo = new File([criarZip(arquivos)], 'minhas-ondas.zip', { type: 'application/zip' });
+  secao.querySelector('.aviso').remove();
+  abrirPopup('Seus dados', `<p>Arquivo pronto, com seus dados e ${Q.plural(arquivos.length - 1, 'foto', 'fotos')}.</p><button class="botao">Salvar arquivo</button>`);
+  const folha = document.querySelector('#popup .folha');
+  const b = folha.querySelector('.botao');
+  b.onclick = async () => {
+    if (navigator.canShare?.({ files: [arquivo] }) && matchMedia('(pointer: coarse)').matches) {
+      try { await navigator.share({ files: [arquivo] }); } catch (erro) { if (erro.name !== 'AbortError') { console.error(erro); avisar(folha, 'Não deu para salvar. Tente de novo.'); } }
+      return;
+    }
+    const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(arquivo), download: arquivo.name });
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  };
 }
 
 function apagar() {
-  abrirPopup('Apagar tudo?', '<p>Sua conta, seu perfil, suas quedas e seu convite serão apagados de vez, na hora. Não dá para desfazer, e para voltar você vai precisar de um novo convite.</p><button class="botao">Apagar tudo</button>');
+  abrirPopup('Apagar tudo?', '<p>Sua conta, seu perfil, suas quedas, suas fotos e seu convite serão apagados de vez, na hora. Não dá para desfazer, e para voltar você vai precisar de um novo convite.</p><button class="botao">Apagar tudo</button>');
   const popup = document.querySelector('#popup');
   const b = popup.querySelector('.botao');
   b.onclick = () => comBotao(b, popup.querySelector('.folha'), async () => {
@@ -413,8 +574,9 @@ function apagar() {
 // ---------- privacidade ----------
 export function telaPrivacidade() {
   ctx.tela.innerHTML = `${ctx.topo('<header><a href="#/perfil" class="voltar">‹ Voltar</a><h1>Privacidade</h1></header>')}
-    <section><h2>O que guardamos</h2><p>O Nosso Pico guarda seu e-mail (na conta e na lista de convites), nome e foto da conta Google, o apelido e o nível que você escolhe, a confirmação de que tem 18 anos ou mais e o que você registra: praia, dia, horário, tempo na água, ondas, avaliação e comentário. Não pegamos a sua localização.</p>
-      <h2>Para quê</h2><p>Para você entrar na sua conta e acompanhar o seu surf. Não vendemos dados e não mostramos anúncios. Só você vê as suas quedas no app; quem administra o teste tem acesso técnico ao banco de dados, para manter e dar suporte.</p>
+    <section><h2>O que guardamos</h2><p>O Nosso Pico guarda seu e-mail (na conta e na lista de convites), nome e foto da conta Google, o apelido e o nível que você escolhe, a confirmação de que tem 18 anos ou mais e o que você registra: praia, dia, horário, tempo na água, ondas, avaliação, comentário e as fotos que você colocar. Não pegamos a sua localização, e o app retira a localização gravada na foto antes de enviar.</p>
+      <h2>Suas fotos</h2><p>Ficam numa área fechada, que só abre com a sua conta. Coloque fotos suas ou de quem concordou. Apagar a foto, a queda ou a conta apaga também os arquivos.</p>
+      <h2>Para quê</h2><p>Para você entrar na sua conta e acompanhar o seu surf. Não vendemos dados e não mostramos anúncios. Só você vê as suas quedas no app; quem administra o teste tem acesso técnico ao banco de dados e às fotos, para manter e dar suporte.</p>
       <h2>Ajuste da previsão</h2><p>Quando você diz se o tamanho estava menor, igual ou maior, enviamos essa resposta com a praia, o dia, a hora e um código aleatório do celular. Ela vai separada da sua conta, sem o seu nome, e continua valendo se você apagar a conta.</p>
       <h2>Onde fica</h2><p>No Supabase, que guarda a conta e o diário. O Google participa da entrada na conta e guarda a planilha de ajustes. Esses serviços podem tratar dados fora do Brasil.</p>
       <h2>Por quanto tempo</h2><p>Até você apagar. No perfil, você pode baixar ou apagar tudo na hora. Cópias de segurança dos serviços podem levar um tempo para sumir.</p>

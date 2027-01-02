@@ -60,9 +60,9 @@ export async function mostrarFotos(p) {
 }
 
 // reduz a foto; regravar a imagem tambem apaga a localizacao guardada no arquivo
-async function reduzir(arquivo) {
+export async function reduzir(arquivo, maior = 1280) {
   const imagem = await createImageBitmap(arquivo, { imageOrientation: 'from-image' });
-  const escala = Math.min(1, 1280 / Math.max(imagem.width, imagem.height));
+  const escala = Math.min(1, maior / Math.max(imagem.width, imagem.height));
   const canvas = document.createElement('canvas');
   canvas.width = Math.round(imagem.width * escala);
   canvas.height = Math.round(imagem.height * escala);

@@ -26,7 +26,7 @@ function cliente() {
 // o servidor recusou (tem codigo) ou faltou internet (sem codigo)
 async function pedir(fazer) {
   const { data, error } = await fazer(await cliente());
-  if (error) throw Object.assign(new Error(error.message), { codigo: error.code || '' });
+  if (error) throw Object.assign(new Error(error.message), { codigo: error.code || error.statusCode || '' });
   return data;
 }
 
@@ -95,18 +95,67 @@ export async function usuario() {
 
 
 export async function sair() {
+  links.clear();
   await (await cliente()).auth.signOut({ scope: 'local' });
 }
 
-export const perfil = () => pedir((c) => c.from('perfis').select('nome, nivel').maybeSingle());
+export const perfil = () => pedir((c) => c.from('perfis').select('nome, nivel, foto').maybeSingle());
 // tudo o que guardamos da conta, para "Baixar meus dados"
 export async function meusDados() {
   const pessoa = await usuario();
-  const p = await pedir((c) => c.from('perfis').select('nome, nivel, maior_de_18, aceitou_politica_em, criado_em').maybeSingle());
+  const p = await pedir((c) => c.from('perfis').select('nome, nivel, foto, maior_de_18, aceitou_politica_em, criado_em').maybeSingle());
   return { conta: { email: pessoa?.email, criada_em: pessoa?.created_at, dados_do_google: pessoa?.user_metadata }, perfil: p };
 }
 export const criarPerfil = (p) => pedir((c) => c.from('perfis').insert({ ...p, maior_de_18: true }));
 export const mudarPerfil = (id, p) => pedir((c) => c.from('perfis').update(p).eq('id', id));
+
+// ---------- fotos: area fechada, uma pasta por pessoa ----------
+// cada foto tem dois arquivos: <foto>.jpg e <foto>-mini.jpg
+const LIXO = 'fotos-apagar'; // o que ainda falta apagar no servidor, se a internet cair no meio
+const arquivosDe = (foto) => [`${foto}.jpg`, `${foto}-mini.jpg`];
+const lerLixo = () => { try { return JSON.parse(localStorage.getItem(LIXO)) ?? []; } catch { return []; } };
+const gravarLixo = (l) => localStorage.setItem(LIXO, JSON.stringify(l));
+
+async function limparLixo(dono) {
+  const meu = lerLixo().filter((x) => x.dono === dono).map((x) => x.foto);
+  if (!meu.length) return;
+  await pedir((c) => c.storage.from('fotos').remove(meu.flatMap(arquivosDe)));
+  gravarLixo(lerLixo().filter((x) => !meu.includes(x.foto)));
+}
+
+export async function apagarFoto(dono, foto) {
+  if (!foto) return;
+  gravarLixo([...lerLixo(), { dono, foto }]);
+  await limparLixo(dono).catch(console.error); // se falhar, tenta de novo ao abrir o diario
+}
+
+export async function enviarFoto(dono, { grande, mini }) {
+  const foto = `${dono}/${crypto.randomUUID()}`;
+  const opcoes = { contentType: 'image/jpeg', cacheControl: '3600' };
+  try {
+    await pedir((c) => c.storage.from('fotos').upload(`${foto}.jpg`, grande, opcoes));
+    await pedir((c) => c.storage.from('fotos').upload(`${foto}-mini.jpg`, mini, opcoes));
+  } catch (erro) {
+    await apagarFoto(dono, foto);
+    throw erro;
+  }
+  return foto;
+}
+
+// enderecos temporarios (1 hora), guardados so enquanto o app esta aberto
+const links = new Map();
+export async function enderecos(nomes) {
+  const faltam = [...new Set(nomes)].filter((n) => !(links.get(n)?.ate > Date.now()));
+  if (faltam.length) {
+    const novos = await pedir((c) => c.storage.from('fotos').createSignedUrls(faltam, 3600));
+    for (const { path, signedUrl } of novos) if (signedUrl) links.set(path, { url: signedUrl, ate: Date.now() + 50 * 6e4 });
+  }
+  return new Map(nomes.map((n) => [n, links.get(n)?.url]));
+}
+
+export const baixarFoto = async (foto) => new Uint8Array(await (await pedir((c) => c.storage.from('fotos').download(`${foto}.jpg`))).arrayBuffer());
+
+export const mudarQueda = (id, m) => pedir((c) => c.from('quedas').update(m).eq('id', id));
 
 const lerFila = () => { try { return JSON.parse(localStorage.getItem(FILA)) ?? []; } catch { return []; } };
 const gravarFila = (f) => localStorage.setItem(FILA, JSON.stringify(f));
@@ -144,9 +193,10 @@ export async function enviarPendentes(dono) {
 
 export async function quedas(dono) {
   await enviarPendentes(dono);
+  await limparLixo(dono).catch(console.error);
   const todas = [];
   for (let de = 0; ; de += 1000) {
-    const parte = await pedir((c) => c.from('quedas').select('id, praia, inicio, minutos, como, ondas, tamanho_visto, comentario, previsao')
+    const parte = await pedir((c) => c.from('quedas').select('id, praia, inicio, minutos, como, ondas, tamanho_visto, comentario, previsao, foto, quem_ve, foto_autorizada')
       .order('inicio', { ascending: false }).order('id').range(de, de + 999));
     todas.push(...parte);
     if (parte.length < 1000) break;
@@ -156,12 +206,22 @@ export async function quedas(dono) {
 }
 
 export async function apagarQueda(queda) {
-  if (queda.pendente) return gravarFila(lerFila().filter((q) => q.id !== queda.id));
-  await pedir((c) => c.from('quedas').delete().eq('id', queda.id));
+  if (queda.pendente) gravarFila(lerFila().filter((q) => q.id !== queda.id));
+  else await pedir((c) => c.from('quedas').delete().eq('id', queda.id));
+  await apagarFoto(queda.dono ?? queda.foto?.split('/')[0], queda.foto);
 }
 
 export async function apagarConta(dono) {
+  // primeiro os arquivos; o banco recusa apagar a conta se sobrar algum
+  for (;;) {
+    const parte = await pedir((c) => c.storage.from('fotos').list(dono, { limit: 1000 }));
+    if (!parte.length) break;
+    const apagados = await pedir((c) => c.storage.from('fotos').remove(parte.map((a) => `${dono}/${a.name}`)));
+    if (!apagados.length) throw Object.assign(new Error('fotos nao apagadas'), { codigo: 'fotos' });
+  }
   await pedir((c) => c.rpc('apagar_minha_conta'));
+  links.clear();
+  gravarLixo(lerLixo().filter((x) => x.dono !== dono));
   gravarFila(lerFila().filter((q) => q.dono !== dono));
   await sair().catch(() => {});
 }
